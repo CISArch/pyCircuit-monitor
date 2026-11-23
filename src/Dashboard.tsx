@@ -8,9 +8,9 @@ import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   displayStatus, fetchHealth, fetchLogPage, fetchQueue, fetchTask, fetchTasks,
-  fmtDur, fmtNum, fmtTime, taskKey, taskPipeline, taskSha8,
+  fmtDur, fmtNum, fmtTime, taskBranch, taskDirTime, taskPipeline, taskSha8,
   type BackendInfo, type DisplayStatus, type Health, type LogPage, type MtInfo, type MtRow,
-  type Pipeline, type Queue, type TaskDetail, type TaskResult, type TaskSummary,
+  type Pipeline, type Queue, type QueueRow, type TaskDetail, type TaskResult, type TaskSummary,
 } from "./api";
 
 const STATUS_META: Record<DisplayStatus, { label: string; color: string }> = {
@@ -434,21 +434,44 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
 
   const newestNoResult = useMemo(() => tasks.find((t) => !t.hasResult)?.name ?? null, [tasks]);
 
-  // 队列里真正在跑的 (sha8, pipeline) 组合：同一个 SHA 会并行 3 条流水线，
-  // 只按 sha8 会把别的流水线误判成「本目录在跑」。
-  const runningKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const r of queue?.rows ?? []) {
-      if (r.status !== "running") continue;
-      keys.add(taskKey((r.sha ?? "").slice(0, 8), r.pipeline ?? "perf"));
+  // 队列运行行 → 具体任务目录：同一 SHA 会被重复测多次（同一 (sha8, pipeline)
+  // 挂着多份 task-* 目录），只按 (sha8, pipeline) 匹配会把该 SHA 的所有历史目录
+  // 一起点亮成「运行中」。目录名内嵌开始时刻，按 |目录时刻 − started_at| 取最近的。
+  const RUN_MATCH_WINDOW_MS = 15 * 60_000;
+  const queueMatches = useMemo(() => {
+    const out = new Map<string, QueueRow>();
+    if (!queue?.available) return out;
+    const taken = new Set<string>();
+    for (const r of queue.rows ?? []) {
+      if (r.status !== "running" || !r.started_at) continue; // 排队行尚未建目录
+      const sha8 = (r.sha ?? "").slice(0, 8);
+      const start = Date.parse(r.started_at);
+      let best: { name: string; d: number } | null = null;
+      for (const t of tasks) {
+        if (t.hasResult || taken.has(t.name)) continue;
+        if ((t.sha8 ?? taskSha8(t.name)) !== sha8) continue;
+        if ((t.pipeline ?? taskPipeline(t.name)) !== (r.pipeline ?? "perf")) continue;
+        const d = Math.abs(taskDirTime(t.name) - start);
+        if (!isFinite(d) || d > RUN_MATCH_WINDOW_MS) continue;
+        if (!best || d < best.d) best = { name: t.name, d };
+      }
+      if (best) { taken.add(best.name); out.set(best.name, r); }
     }
-    return keys;
-  }, [queue]);
+    return out;
+  }, [queue, tasks]);
+
+  // 队列可用时它就是权威状态：Set 可能为空（没有 pod 在跑）。
+  const runningNames = useMemo(
+    () => (queue?.available
+      ? new Set([...queueMatches].filter(([, r]) => r.status === "running").map(([name]) => name))
+      : null),
+    [queue, queueMatches],
+  );
 
   const runningTasks = useMemo(
     () => tasks.filter((t) => !t.hasResult
-      && displayStatus(t, health, newestNoResult, runningKeys) === "running"),
-    [tasks, health, newestNoResult, runningKeys],
+      && displayStatus(t, health, newestNoResult, runningNames) === "running"),
+    [tasks, health, newestNoResult, runningNames],
   );
   const runningTask = runningTasks[0] ?? null;
 
@@ -460,19 +483,17 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
         files: [], hasResult: false, branch: r.branch, sha: r.sha,
         pipeline: r.pipeline ?? undefined, queued: true,
       }));
-    // 运行中/排队行按 (sha8, pipeline) 匹配任务目录；状态库没有 pipeline 列时退回按 sha8
-    const byKey = new Map<string, { branch: string; sha: string }>();
-    const bySha = new Map<string, { branch: string; sha: string }>();
-    for (const r of queue?.rows ?? []) {
-      const sha8 = (r.sha ?? "").slice(0, 8);
-      if (r.pipeline) byKey.set(taskKey(sha8, r.pipeline), { branch: r.branch, sha: r.sha });
-      else bySha.set(sha8, { branch: r.branch, sha: r.sha });
-    }
+    // 目录名自带分支名：无 result.json 的目录按名回填，避免同 SHA 的其他跑批
+    // 把队列里的分支名张冠李戴；完整 SHA 取本目录对齐到的那条队列行
     const started = tasks.map((t) => {
-      const sha8 = t.sha8 ?? taskSha8(t.name);
-      const pipeline = t.pipeline ?? taskPipeline(t.name);
-      const hit = byKey.get(taskKey(sha8, pipeline)) ?? bySha.get(sha8);
-      return { ...t, pipeline, queued: false, branch: t.branch ?? hit?.branch, sha: t.sha ?? hit?.sha };
+      const hit = queueMatches.get(t.name);
+      return {
+        ...t,
+        pipeline: t.pipeline ?? taskPipeline(t.name),
+        queued: false,
+        branch: t.branch ?? taskBranch(t.name) ?? hit?.branch,
+        sha: t.sha ?? hit?.sha ?? t.sha8 ?? taskSha8(t.name),
+      };
     });
     return [...queued, ...started];
   }, [tasks, queue]);
@@ -482,7 +503,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
     const tms = (t: TaskSummary) => (t.ts ? Date.parse(t.ts) : t.mtime) || 0;
     const group = (st: string) => (st === "queued" ? 0 : st === "running" ? 1 : 2);
     return tableRows
-      .map((t) => ({ ...t, st: (t.queued ? "queued" : displayStatus(t, health, newestNoResult, runningKeys)) as DisplayStatus }))
+      .map((t) => ({ ...t, st: (t.queued ? "queued" : displayStatus(t, health, newestNoResult, runningNames)) as DisplayStatus }))
       .filter((t) => {
         if (statusFilter !== "all" && t.st !== statusFilter) return false;
         if (pipelineFilter !== "all" && (t.pipeline ?? taskPipeline(t.name)) !== pipelineFilter) return false;
@@ -490,7 +511,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
         return ((t.branch ?? "") + " " + t.name + " " + (t.sha ?? "")).toLowerCase().includes(q);
       })
       .sort((a, b) => group(a.st) - group(b.st) || tms(b) - tms(a));
-  }, [tableRows, health, newestNoResult, runningKeys, statusFilter, pipelineFilter, branchFilter]);
+  }, [tableRows, health, newestNoResult, runningNames, statusFilter, pipelineFilter, branchFilter]);
 
   const loadDetail = useCallback(async (name: string) => {
     const d = await fetchTask(name);
@@ -667,7 +688,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
   const botUp = health?.ok === true;
   const pageRows = dataSource.slice((histPage - 1) * histPageSize, histPage * histPageSize);
   const selStatus = selected
-    ? displayStatus(tasks.find((t) => t.name === selected) ?? ({} as TaskSummary), health, newestNoResult, runningKeys)
+    ? displayStatus(tasks.find((t) => t.name === selected) ?? ({} as TaskSummary), health, newestNoResult, runningNames)
     : null;
 
   return (

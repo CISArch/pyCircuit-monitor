@@ -22,6 +22,20 @@ export function taskKey(sha8: string, pipeline: Pipeline): string {
   return sha8 + "|" + pipeline;
 }
 
+/** 目录名内嵌的 UTC 创建时刻（task-YYYYMMDDTHHMMSS[f]Z-…），毫秒；用于把队列行对齐到具体目录。 */
+export function taskDirTime(name: string): number {
+  const m = /^task-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d+)?Z/.exec(name);
+  if (!m) return NaN;
+  const ms = m[7] ? Number((m[7] + "000").slice(0, 3)) : 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], ms);
+}
+
+/** 目录名 → 分支名（task-<ts>-<branch>-<sha8>[-mt|-backend]）；无 result.json 时用它回填分支。 */
+export function taskBranch(name: string): string | null {
+  const m = /^task-\d{8}T\d{6,}Z-(.+)-[0-9a-f]{8}(?:-(?:mt|backend))?$/.exec(name);
+  return m?.[1] ?? null;
+}
+
 export interface TaskSummary {
   name: string;
   mtime: number;
@@ -379,22 +393,24 @@ export async function probeBackend(): Promise<{ status: number; body: any }> {
   }
 }
 
-/** 展示状态：无 result.json 的目录，若机器人在跑且这是最新目录则视为 running，否则 interrupted。 */
+/** 展示状态：无 result.json 的目录，若机器人队列里对应那条运行中则视为 running，否则 interrupted。 */
 export type DisplayStatus = "pass" | "partial" | "fail" | "timeout" | "running" | "interrupted" | "queued";
 
 export function displayStatus(
   t: TaskSummary,
   health: Health | null,
   newestNoResult: string | null,
-  runningKeys?: Set<string> | null,
+  runningNames?: Set<string> | null,
 ): DisplayStatus {
   if (t.hasResult && t.status) return t.status as DisplayStatus;
-  // 优先：机器人队列里 status==="running" 且 (sha8, pipeline) 命中本目录。
-  // 同一 SHA 会并行 3 条流水线，只按 sha8 会把别的流水线算成本目录在跑。
-  if (runningKeys?.has(taskKey(taskSha8(t.name), t.pipeline ?? taskPipeline(t.name)))) {
-    return "running";
+  // 队列可用时（runningNames 是 Set，可能为空）它就是权威答案：只有队列里那条
+  // running 行对齐到的目录算在跑，其余无 result 的目录一律 interrupted。
+  // 同一 SHA 会被重复测多次（多份 task-* 目录），只按 (sha8, pipeline) 匹配会把
+  // 该 SHA 的所有历史目录一起点亮成「运行中」——必须按目录名精确命中。
+  if (runningNames) {
+    return runningNames.has(t.name) ? "running" : "interrupted";
   }
-  // 旧回退：全局 running 计数 + 「最新一个无结果目录」启发式
+  // 队列不可用时的旧回退：全局 running 计数 + 「最新一个无结果目录」启发式
   const running = health?.ok ? (health.counts?.running ?? 0) > 0 : undefined;
   if (running === true && newestNoResult === t.name) return "running";
   if (running === undefined && newestNoResult === t.name && Date.now() - (t.logMtime ?? t.mtime) < 120_000) {
