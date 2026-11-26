@@ -7,9 +7,9 @@ import PVChart, { type SparkPoint } from "./PVChart";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  displayStatus, fetchHealth, fetchLogPage, fetchQueue, fetchTask, fetchTasks,
-  fmtDur, fmtNum, fmtTime, taskBranch, taskDirTime, taskPipeline, taskSha8,
-  type BackendInfo, type DisplayStatus, type Health, type LogPage, type MtInfo, type MtRow,
+  displayStatus, fetchBaselines, fetchHealth, fetchLogPage, fetchQueue, fetchTask, fetchTasks,
+  fmtDur, fmtNum, fmtTime, paramsLabel, taskBranch, taskDirTime, taskPipeline, taskSha8,
+  type BackendInfo, type BaselineInfo, type DisplayStatus, type Health, type LogPage, type MtInfo, type MtRow,
   type Pipeline, type Queue, type QueueRow, type TaskDetail, type TaskResult, type TaskSummary,
 } from "./api";
 
@@ -26,9 +26,13 @@ const STATUS_META: Record<DisplayStatus, { label: string; color: string }> = {
 /** 三条流水线的中文名与标签色（列表「流水线」列 + 筛选下拉共用）。 */
 const PIPELINE_META: Record<Pipeline, { label: string; color: string; desc: string }> = {
   perf: { label: "性能", color: "blue", desc: "性能主线：双后端吞吐矩阵" },
-  mt: { label: "多线程", color: "cyan", desc: "多线程：不同线程档位的 cycle/s scaling" },
+  mt: { label: "多线程", color: "cyan", desc: "多线程：不同实例池宽档的 cycle/s scaling" },
   backend: { label: "后端", color: "geekblue", desc: "后端综合：Yosys 资源 + Vivado PPA" },
 };
+
+/** mt 档位显示：池宽 0 = auto（每核一 worker），其余为固定 worker 数。 */
+const mtTierLabel = (t: number | null | undefined) =>
+  t == null ? "—" : t === 0 ? "auto" : `${t}`;
 
 /** 状态标签统一用小号描边样式：语义色由 antd 主题算法给出（明暗各一套），
  *  只加边框不提亮底色，避免深色底上发灰或过重。 */
@@ -90,11 +94,12 @@ type MtTableRow = {
   mismatch?: MtRow;
 };
 
-/** mt 流水线：一张 trace × 线程档 的 cycle/s 矩阵 + 最佳档/加速比摘要。 */
+/** mt 流水线：一张 trace × 池宽档 的 cycle/s 矩阵 + 最佳档/加速比摘要。 */
 function MtSection({ mt }: { mt?: MtInfo }) {
   const threads = useMemo(() => {
     const declared = (mt?.threads ?? []).filter((n) => typeof n === "number");
-    if (declared.length) return [...declared].sort((a, b) => a - b);
+    // 保持机器人下发的档位顺序（第一档 = 串行基线）。
+    if (declared.length) return declared;
     const seen = new Set<number>();
     for (const run of mt?.runs ?? []) for (const r of run.rows ?? []) seen.add(r.threads ?? run.threads);
     return [...seen].sort((a, b) => a - b);
@@ -137,7 +142,7 @@ function MtSection({ mt }: { mt?: MtInfo }) {
   const columns: ColumnsType<MtTableRow> = [
     { title: "trace", dataIndex: "trace_name", ellipsis: true, render: (v: string) => v.replace(/\.pto\.trace$/, "") },
     ...threads.map((t) => ({
-      title: `${t}T`,
+      title: mtTierLabel(t),
       key: `t${t}`,
       width: 112,
       align: "right" as const,
@@ -152,7 +157,7 @@ function MtSection({ mt }: { mt?: MtInfo }) {
       title: "最佳加速比", width: 120, align: "right",
       render: (_: unknown, r: MtTableRow) => (r.bestSpeedup != null
         ? (
-          <Tooltip title={`最佳档 ${r.bestThreads ?? "—"} 线程`}>
+          <Tooltip title={`最佳池宽档 ${mtTierLabel(r.bestThreads)}`}>
             <Typography.Text strong>{r.bestSpeedup.toFixed(2)}×</Typography.Text>
           </Tooltip>
         )
@@ -174,23 +179,23 @@ function MtSection({ mt }: { mt?: MtInfo }) {
     <>
       <Descriptions size="small" column={4} bordered style={{ marginBottom: 12 }}
         items={[
-          { key: "base", label: "基线档", children: `${mt.baseline_threads}T` },
-          { key: "best", label: "最佳档", children: mt.best_threads != null ? `${mt.best_threads}T` : "—" },
+          { key: "base", label: "基线档", children: `串行（池宽 ${mtTierLabel(mt.baseline_threads)}）` },
+          { key: "best", label: "最佳档", children: mtTierLabel(mt.best_threads) },
           { key: "speedup", label: "最佳加速比", children: mt.best_speedup != null ? `${mt.best_speedup.toFixed(2)}×` : "—" },
           {
-            key: "threads", label: "线程档位",
-            children: threads.length ? threads.map((t) => `${t}T`).join(" / ") : "—",
+            key: "threads", label: "池宽档位",
+            children: threads.length ? threads.map((t) => mtTierLabel(t)).join(" / ") : "—",
           },
         ]}
       />
       {mt.best_speedup != null && (
         <Alert
           type="success" showIcon style={{ marginBottom: 12 }}
-          message={`最佳档 ${mt.best_threads ?? "—"} 线程 · 加速比 ${mt.best_speedup.toFixed(2)}×（相对 ${mt.baseline_threads} 线程基线）`}
+          message={`最佳池宽档 ${mtTierLabel(mt.best_threads)} · 加速比 ${mt.best_speedup.toFixed(2)}×（几何平均，相对串行基线）`}
         />
       )}
       <Space size={[6, 4]} wrap style={{ marginBottom: 8 }}>
-        <Typography.Text strong style={{ fontSize: 12.5 }}>trace × 线程档</Typography.Text>
+        <Typography.Text strong style={{ fontSize: 12.5 }}>trace × 池宽档</Typography.Text>
         {(mt.runs ?? []).map((run) => (
           <Tooltip
             key={run.threads}
@@ -200,7 +205,7 @@ function MtSection({ mt }: { mt?: MtInfo }) {
               variant="outlined"
               color={run.status === "pass" ? "success" : run.status === "fail" ? "error" : undefined}
             >
-              {run.threads}T{run.matrix_seconds != null ? ` · ${fmtDur(run.matrix_seconds)}` : ""}
+              {mtTierLabel(run.threads)}{run.matrix_seconds != null ? ` · ${fmtDur(run.matrix_seconds)}` : ""}
             </Tag>
           </Tooltip>
         ))}
@@ -371,8 +376,12 @@ function BackendSection({ info, result }: { info?: BackendInfo; result: TaskResu
   );
 }
 
-export default function Dashboard(props: { onOpenGraph: (task?: string) => void; openTask?: string | null }) {
-  const { onOpenGraph, openTask } = props;
+export default function Dashboard(props: {
+  onOpenGraph: (task?: string) => void;
+  openTask?: string | null;
+  onOpenCppDiff?: (task: string) => void;
+}) {
+  const { onOpenGraph, openTask, onOpenCppDiff } = props;
   const { token } = theme.useToken();
 
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
@@ -391,6 +400,9 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
   const [histPageSize, setHistPageSize] = useState(10);
   const [submitText, setSubmitText] = useState("");
   const [submitPipelines, setSubmitPipelines] = useState<Pipeline[]>([]);
+  const [baselines, setBaselines] = useState<BaselineInfo[]>([]);
+  const [submitBaseline, setSubmitBaseline] = useState<string>("");
+  const [submitParams, setSubmitParams] = useState<string>("");
   const [submitBusy, setSubmitBusy] = useState(false);
   const [submitMsg, setSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [submitWarnings, setSubmitWarnings] = useState<string[]>([]);
@@ -404,6 +416,10 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
     if (t) { setTasks(t.tasks); setLoaded(true); }
     // 请求失败也要落地状态，避免一直停在「连接中」
     setHealth(h ?? { ok: false, error: "无法连接机器人" });
+  }, []);
+
+  useEffect(() => {
+    void fetchBaselines().then((b) => setBaselines(b?.baselines ?? []));
   }, []);
 
   useEffect(() => {
@@ -481,7 +497,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
       .map((r) => ({
         name: "queue:" + r.delivery_id, mtime: Date.parse(r.created_at) || 0, ts: r.created_at,
         files: [], hasResult: false, branch: r.branch, sha: r.sha,
-        pipeline: r.pipeline ?? undefined, queued: true,
+        pipeline: r.pipeline ?? undefined, params: r.params ?? undefined, queued: true,
       }));
     // 目录名自带分支名：无 result.json 的目录按名回填，避免同 SHA 的其他跑批
     // 把队列里的分支名张冠李戴；完整 SHA 取本目录对齐到的那条队列行
@@ -585,7 +601,12 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
     try {
       const r = await fetch("/api/autoperf/submit", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ commit, ...(submitPipelines.length ? { pipelines: submitPipelines } : {}) }),
+        body: JSON.stringify({
+          commit,
+          ...(submitPipelines.length ? { pipelines: submitPipelines } : {}),
+          ...(submitBaseline ? { baseline: submitBaseline } : {}),
+          ...(submitParams.trim() ? { params: submitParams.trim() } : {}),
+        }),
       });
       const d = await r.json();
       if (d?.ok) {
@@ -599,6 +620,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
         });
         setSubmitWarnings(Array.isArray(d.warnings) ? d.warnings.map((w: unknown) => String(w)) : []);
         setSubmitText("");
+        setSubmitParams("");
         void refresh();
         void fetchQueue().then((q) => q && setQueue(q));
       } else {
@@ -609,7 +631,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
     } finally {
       setSubmitBusy(false);
     }
-  }, [submitText, submitPipelines, submitBusy, refresh]);
+  }, [submitText, submitPipelines, submitBaseline, submitParams, submitBusy, refresh]);
 
   const columns: ColumnsType<TaskSummary & { st: DisplayStatus }> = [
     {
@@ -622,6 +644,12 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
           </Tooltip>
         );
       },
+    },
+    {
+      title: "Baseline", dataIndex: "baseline", width: 96,
+      render: (v: string | undefined) => (
+        <Typography.Text style={{ fontSize: 12 }}>{v || "davinci"}</Typography.Text>
+      ),
     },
     { title: "状态", dataIndex: "st", width: 92, render: (st: DisplayStatus) => <StatusTag s={st} /> },
     {
@@ -639,6 +667,14 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
       render: (sha: string) => <Typography.Text code style={{ fontSize: 12 }}>{(sha || "").slice(0, 8) || "—"}</Typography.Text>,
     },
     {
+      title: "参数", dataIndex: "params", width: 130, ellipsis: true,
+      render: (_: unknown, r) => {
+        const label = paramsLabel(r.params);
+        if (!label) return <span style={{ opacity: 0.4 }}>—</span>;
+        return <Tooltip title={label}><Typography.Text code style={{ fontSize: 11.5 }}>{label}</Typography.Text></Tooltip>;
+      },
+    },
+    {
       // 各流水线的「主指标」：perf=P/V，mt=最佳加速比，backend=Vivado LUT
       title: "摘要", width: 128, align: "right",
       render: (_: unknown, r) => {
@@ -647,7 +683,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
         if (p === "mt") {
           return r.bestSpeedup != null
             ? (
-              <Tooltip title={`最佳线程档 ${r.bestThreads ?? "—"} 线程`}>
+              <Tooltip title={`最佳池宽档 ${mtTierLabel(r.bestThreads)}`}>
                 <Typography.Text strong>{r.bestSpeedup.toFixed(2)}×</Typography.Text>
               </Tooltip>
             )
@@ -787,6 +823,26 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
               { value: "backend", label: "后端" },
             ]}
           />
+          <Select
+            allowClear size="small" style={{ minWidth: 150 }}
+            placeholder="Baseline：默认"
+            value={submitBaseline || undefined}
+            onChange={(v) => setSubmitBaseline(String(v ?? ""))}
+            options={baselines.map((b) => ({
+              value: b.id,
+              label: `${b.id}${b.visibility === "private" ? "（私有）" : ""}${b.available ? "" : "（未检出）"}`,
+              disabled: !b.available,
+            }))}
+          />
+          <Tooltip title="手动参数（选填）：与飞书手动指令同语法。`-旗标[=值]` 透传给 pycc 生成，`NAME=值` 作为运行期环境变量；空格分隔多个。带参数的测试会独立成行，不覆盖无参数基线。">
+            <Input
+              size="small" allowClear style={{ width: 260 }}
+              placeholder="参数（选填）：--flag=v A=B …"
+              value={submitParams}
+              onChange={(e) => { setSubmitParams(e.target.value); setSubmitMsg(null); }}
+              onPressEnter={() => void doSubmit()}
+            />
+          </Tooltip>
           {submitMsg?.ok && <Typography.Text type="success">✓ {submitMsg.text}</Typography.Text>}
         </Space>
         {submitMsg && !submitMsg.ok && (
@@ -839,7 +895,7 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
           })}
           rowClassName={(r) => (r.name === selected ? "row-selected" : "")}
           locale={{ emptyText: <Empty description="没有匹配的任务" /> }}
-          scroll={{ x: 1080 }}
+          scroll={{ x: 1210 }}
         />
       </Card>
 
@@ -854,7 +910,14 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
               {selStatus && <StatusTag s={selStatus} />}
             </Space>
           }
-          extra={<Button size="small" onClick={() => setSelected(null)}>关闭</Button>}
+          extra={
+            <Space size={8}>
+              {onOpenCppDiff && (
+                <Button size="small" onClick={() => onOpenCppDiff(selected)}>C++ 对比 →</Button>
+              )}
+              <Button size="small" onClick={() => setSelected(null)}>关闭</Button>
+            </Space>
+          }
         >
           {detail?.result ? (
             <>
@@ -872,6 +935,10 @@ export default function Dashboard(props: { onOpenGraph: (task?: string) => void;
                   { key: "matrix", label: "矩阵", children: fmtDur(detail.result.matrix_seconds) },
                   { key: "total", label: "总时长", children: fmtDur(detail.result.total_seconds) },
                   { key: "area", label: "面积 top", children: detail.result.area_top ?? "—" },
+                  ...(paramsLabel(detail.result.params) ? [{
+                    key: "params", label: "参数",
+                    children: <Tooltip title={paramsLabel(detail.result.params)}><Typography.Text code style={{ fontSize: 12 }}>{paramsLabel(detail.result.params)}</Typography.Text></Tooltip>,
+                  }] : []),
                 ]}
               />
               {detail.result.error && <Alert type="error" showIcon message={detail.result.error} style={{ marginBottom: 12 }} />}

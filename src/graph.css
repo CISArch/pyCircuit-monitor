@@ -1,0 +1,140 @@
+/* ===================== IR 图谱页（与监控台/最佳/流水线同一套 antd 外观） =====================
+   结构件（控制条、面板、按钮、下拉、标签）全部由 antd 渲染；本文件只负责
+   ① 明暗两套配色变量 ② 画布/树/原文/详情这类必要布局 ③ 图内元素之外的微调。 */
+
+/* 明暗配色：与 antd 主题算法取值对齐（深色 container #141414 / 浅色 #fff） */
+.irpage {
+  --ir-border: #303030;
+  --ir-border-weak: #262626;
+  --ir-sunken: #141414;
+  --ir-hover: rgba(255, 255, 255, 0.07);
+  --ir-active: rgba(77, 208, 225, 0.16);
+  --ir-line-hover: rgba(77, 208, 225, 0.10);
+  --ir-hot: rgba(77, 208, 225, 0.20);
+  --ir-text: rgba(255, 255, 255, 0.88);
+  --ir-text-2: rgba(255, 255, 255, 0.55);
+  --ir-text-3: rgba(255, 255, 255, 0.30);
+  --ir-code: #c7d4df;
+  --ir-accent: #4dd0e1;
+  --ir-add: #86d68f;
+  --ir-rem: #e57373;
+  --ir-warn: #ffb74d;
+}
+html[data-theme="light"] .irpage {
+  --ir-border: #e8e8e8;
+  --ir-border-weak: #f0f0f0;
+  --ir-sunken: #fafafa;
+  --ir-hover: rgba(0, 0, 0, 0.045);
+  --ir-active: rgba(14, 116, 144, 0.10);
+  --ir-line-hover: rgba(14, 116, 144, 0.06);
+  --ir-hot: rgba(14, 116, 144, 0.14);
+  --ir-text: rgba(0, 0, 0, 0.88);
+  --ir-text-2: rgba(0, 0, 0, 0.55);
+  --ir-text-3: rgba(0, 0, 0, 0.32);
+  --ir-code: #33414f;
+  --ir-accent: #0e7490;
+  --ir-add: #1a7f37;
+  --ir-rem: #cf222e;
+  --ir-warn: #b26a00;
+}
+
+/* ---- 页面骨架：顶部控制卡 + 下方「树 | 画布 | 原文 | 详情」四栏 ---- */
+.irpage {
+  height: calc(100vh - 52px);
+  min-height: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.irpage-center { align-items: center; justify-content: center; }
+.irpage-center > .ant-card { width: 100%; }
+
+.irbar, .ircard { flex: none; }
+.irpage .irbar > .ant-card-body { padding: 10px 12px; }
+.irbar .ant-tag,
+.ircard .ant-tag { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 0; }
+.irmono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.irdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.irkind { cursor: pointer; user-select: none; opacity: 0.45; }
+.irkind.on { opacity: 1; }
+
+.irmain { flex: 1; min-height: 0; display: flex; }
+.irmain > .ant-card { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.irmain > .ant-card > .ant-card-head { flex: none; min-height: 38px; }
+.irmain > .ant-card > .ant-card-body { flex: 1 1 auto; min-height: 0; }
+
+.irsplit {
+  flex: none; width: 12px; align-self: stretch; cursor: col-resize;
+  border-radius: 6px; background: transparent; transition: background 0.15s;
+}
+.irsplit:hover, .irsplit:active { background: var(--ir-hover); }
+
+/* 左：IR 文件树 */
+.irtreecard { flex: none; }
+.irpage .irtreecard > .ant-card-body { padding: 6px; overflow: auto; }
+.irnode {
+  display: flex; align-items: center; gap: 2px;
+  padding: 1px 4px; border-radius: 6px;
+  font-size: 12.5px; color: var(--ir-text); white-space: nowrap;
+}
+.irnode:hover { background: var(--ir-hover); }
+.irnode-caret { flex: none; width: 12px; text-align: center; color: var(--ir-text-3); font-size: 10px; }
+.irnode-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.irnode-mod { color: var(--ir-accent); font-size: 10px; margin-left: 4px; }
+.irnode-btns { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; }
+.irnode-btns .ant-btn { height: 20px; min-width: 22px; padding-inline: 5px; font-size: 11px; color: var(--ir-text-2); }
+.irnode-btns .ant-btn.on { background: var(--ir-active); color: var(--ir-accent); }
+
+/* 中：G6 画布 */
+.ircanvascard { flex: 1; min-width: 0; }
+.irpage .ircanvascard > .ant-card-body { padding: 0; position: relative; overflow: hidden; }
+.irempty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
+.irwarn {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 5; width: min(760px, calc(100% - 32px)); pointer-events: none;
+}
+.irwarn .ant-alert { pointer-events: auto; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+
+/* 右：IR 原文（等宽、行号、悬停联动） */
+.irsrcard { flex: none; }
+.irpage .irsrcard > .ant-card-body { padding: 0; overflow: hidden; }
+.irtext {
+  height: 100%; overflow: auto; padding: 4px 0;
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.55;
+}
+.ir-line { display: flex; white-space: pre; padding: 0 8px; }
+.ir-line .ln { width: 56px; min-width: 56px; text-align: right; padding-right: 10px; color: var(--ir-text-3); user-select: none; }
+.ir-line .code { color: var(--ir-code); }
+.ir-line.hasnode { cursor: pointer; }
+.ir-line.hasnode:hover, .ir-line.hot { background: var(--ir-line-hover); }
+.ir-line.hot .code { color: var(--ir-accent); }
+.ir-line.sel { background: var(--ir-hot); }
+.ir-line.sel .code { color: var(--ir-text); }
+
+/* 最右：变更摘要 + 节点详情 */
+.irdetail { width: 300px; flex: none; }
+.irpage .irdetail > .ant-card-body { padding: 10px 12px; overflow: auto; }
+.irdetail .ant-descriptions-item-label { color: var(--ir-text-2); }
+.irdetail .ant-descriptions-row > td { padding-bottom: 4px; }
+.irdetail-id {
+  font-family: ui-monospace, Consolas, monospace; font-size: 13px;
+  color: var(--ir-text); word-break: break-all; margin-bottom: 8px;
+}
+.irpre {
+  margin: 8px 0; padding: 8px 10px; max-height: 220px; overflow: auto;
+  border: 1px solid var(--ir-border-weak); border-radius: 8px;
+  background: var(--ir-sunken); color: var(--ir-code); font-size: 11.5px;
+}
+.irsum { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px dashed var(--ir-border); }
+.irsum-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.irsum-nums { margin: 6px 0 8px; font-size: 15px; font-weight: 600; line-height: 1.2; }
+.iradd { color: var(--ir-add); }
+.irrem { color: var(--ir-rem); }
+.irsum-sub { margin: 10px 0 4px; font-size: 12px; color: var(--ir-text-2); }
+.irperfn { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.irperfn-row { display: flex; gap: 8px; align-items: baseline; }
+.irperfn-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: ui-monospace, Consolas, monospace; color: var(--ir-text-2);
+}

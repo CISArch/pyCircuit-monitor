@@ -36,6 +36,22 @@ export function taskBranch(name: string): string | null {
   return m?.[1] ?? null;
 }
 
+/** 手动参数（提测时携带的 pycc 旗标 + 运行 env；无参数任务为 null）。 */
+export interface TaskParams {
+  pycc_args?: string[];
+  env?: Record<string, string>;
+}
+
+/** 与机器人 commands.params_label 同格式：旗标在前，env 按 key 排序在后。 */
+export function paramsLabel(p?: TaskParams | null): string {
+  if (!p) return "";
+  const parts = [...(p.pycc_args ?? [])];
+  for (const [k, v] of Object.entries(p.env ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    parts.push(`${k}=${v}`);
+  }
+  return parts.join(" ");
+}
+
 export interface TaskSummary {
   name: string;
   mtime: number;
@@ -62,6 +78,8 @@ export interface TaskSummary {
   logMtime?: number | null;
   /** 流水线（服务端按目录名 / result.json 判定；旧数据为 perf） */
   pipeline?: Pipeline;
+  /** baseline id（旧数据为 davinci） */
+  baseline?: string;
   /** 目录名里的 sha8（服务端已剥掉 -mt/-backend 后缀） */
   sha8?: string;
   /** mt：最佳线程档加速比 */
@@ -69,8 +87,14 @@ export interface TaskSummary {
   bestThreads?: number | null;
   /** backend：Vivado LUT 利用数（无则列表显示「工具不可用」） */
   vivadoLut?: number | null;
+  /** 提测时携带的手动参数（pycc 旗标 + env） */
+  params?: TaskParams | null;
   /** 合成行：仍在机器人队列里、尚无 task 目录 */
   queued?: boolean;
+  /** 该任务生成代码快照的文件数（无快照缺省/0） */
+  cppFiles?: number;
+  /** 快照内源码总字节数（无快照缺省/0） */
+  cppBytes?: number;
 }
 
 export interface ResultRow {
@@ -198,6 +222,8 @@ export interface TaskResult {
   mt?: MtInfo;
   /** backend 流水线结果（pipeline === "backend" 时存在） */
   backend?: BackendInfo;
+  /** 提测时携带的手动参数（pycc 旗标 + env；旧任务/无参数任务没有该字段） */
+  params?: TaskParams;
 }
 
 export interface TaskDetail {
@@ -243,6 +269,8 @@ export interface QueueRow {
   started_at: string | null;
   /** 状态库有 pipeline 列时才有；旧库缺省 */
   pipeline?: Pipeline | null;
+  /** 手动参数（状态库有 task_params 表时才有；旧库缺省） */
+  params?: TaskParams | null;
 }
 
 export interface BestEntry {
@@ -305,6 +333,23 @@ export interface RefRow {
   sha: string;
 }
 
+export interface BaselineInfo {
+  id: string;
+  adapter: string;
+  visibility: "private" | "public";
+  mode: "trace-matrix" | "program";
+  top: string;
+  description: string;
+  available: boolean;
+  supports_trace_matrix: boolean;
+}
+
+export interface BaselinesPayload {
+  selected: string;
+  default: string;
+  baselines: BaselineInfo[];
+}
+
 async function getJson<T>(url: string): Promise<T | null> {
   try {
     const r = await fetch(url);
@@ -330,6 +375,7 @@ export interface LogPage {
 export const fetchTasks = () => getJson<{ root: string; tasks: TaskSummary[] }>("/api/autoperf/tasks");
 export const fetchHealth = () => getJson<Health>("/api/autoperf/health");
 export const fetchQueue = () => getJson<Queue>("/api/autoperf/queue");
+export const fetchBaselines = () => getJson<BaselinesPayload>("/api/autoperf/baselines");
 export const fetchTask = (name: string) =>
   getJson<TaskDetail>("/api/autoperf/task?name=" + encodeURIComponent(name));
 export const fetchLogPage = (task: string, path: string, page: number | "last", lines: number) =>
@@ -440,3 +486,114 @@ export function fmtTime(ts: string | null, mtime?: number): string {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   });
 }
+
+/** 一条生成 C++ 源码快照的条目（<task>/cpp/index.json 里的一条记录）。 */
+export interface CppFileEntry {
+  path: string;
+  size: number;
+  sha1: string;
+}
+
+/** GET /api/autoperf/cppfiles：某条任务的快照清单；available=false 表示该任务没存快照。 */
+export interface CppFilesPayload {
+  available: boolean;
+  task: string;
+  module?: string;
+  generatedAt?: string;
+  totalBytes: number;
+  files: CppFileEntry[];
+}
+
+export type CppFileStatus = "same" | "changed" | "added" | "removed";
+
+export interface CppDiffFile {
+  path: string;
+  status: CppFileStatus;
+  baseSize: number;
+  targetSize: number;
+}
+
+export interface CppDiffSide {
+  task: string;
+  available: boolean;
+  files: number;
+  bytes: number;
+}
+
+/** GET /api/autoperf/cppdiff?base=&target=：两条记录的文件级对比。 */
+export interface CppDiffFilesPayload {
+  base: CppDiffSide;
+  target: CppDiffSide;
+  files: CppDiffFile[];
+  summary: Record<CppFileStatus, number>;
+}
+
+export interface CppDiffLine {
+  /** " " 上下文 / "+" 新增 / "-" 删除 */
+  t: " " | "+" | "-";
+  s: string;
+  /** 基线侧行号（上下文行与删除行有） */
+  o?: number;
+  /** 目标侧行号（上下文行与新增行有） */
+  n?: number;
+}
+
+export interface CppDiffHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: CppDiffLine[];
+}
+
+/** GET /api/autoperf/cppdiff?...&path=：单个文件的统一 diff（分页返回）。 */
+export interface CppFileDiff {
+  path: string;
+  status: CppFileStatus;
+  baseSize: number;
+  targetSize: number;
+  /** 全文件的 +/- 行数（与分页无关） */
+  additions: number;
+  deletions: number;
+  /** 差异行超过服务端硬上限时为 true（只算前若干行） */
+  truncated: boolean;
+  /** 本页可见行总数（上下文+增删，跨全部 hunk） */
+  totalLines?: number;
+  offset?: number;
+  limit?: number;
+  /** 下一页起点；hasMore=false 时等于 totalLines */
+  nextOffset?: number;
+  hasMore?: boolean;
+  hunks: CppDiffHunk[];
+}
+
+export const fetchCppFiles = (task: string) =>
+  getJson<CppFilesPayload>("/api/autoperf/cppfiles?task=" + encodeURIComponent(task));
+
+export const fetchCppDiffFiles = (base: string, target: string) =>
+  getJson<CppDiffFilesPayload>(
+    "/api/autoperf/cppdiff?base=" + encodeURIComponent(base) +
+    "&target=" + encodeURIComponent(target),
+  );
+
+export const fetchCppFileDiff = (base: string, target: string, path: string, offset = 0, limit?: number) => {
+  const qs = new URLSearchParams({ base, target, path });
+  if (offset > 0) qs.set("offset", String(offset));
+  if (limit != null) qs.set("limit", String(limit));
+  return getJson<CppFileDiff>("/api/autoperf/cppdiff?" + qs.toString());
+};
+
+/** 文件列表的「行数变化」：批量取若干文件的 +/- 行数，不返回 hunk。 */
+export interface CppLineStat {
+  path: string;
+  status?: CppFileStatus;
+  additions: number;
+  deletions: number;
+  error?: string;
+}
+
+export const fetchCppDiffStats = (base: string, target: string, paths: string[]) => {
+  const qs = new URLSearchParams({ base, target });
+  for (const p of paths) qs.append("paths", p);
+  return getJson<{ files: CppLineStat[] }>("/api/autoperf/cppdiffstats?" + qs.toString());
+};

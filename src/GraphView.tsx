@@ -1,9 +1,19 @@
+import {
+  Alert, Button, Card, Checkbox, Descriptions, Empty, Input, Segmented, Select, Space, Spin,
+  Tag, Tooltip, Typography, theme,
+} from "antd";
+import {
+  CaretLeftOutlined, CaretRightOutlined, FileTextOutlined, FolderOpenOutlined,
+  LoadingOutlined, ReloadOutlined, SearchOutlined,
+} from "@ant-design/icons";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import G6Canvas, { type G6Node, type G6Edge } from "./G6Canvas";
 import type { IRDoc, IRFunction, IRPass } from "./ir";
 import { KIND_COLORS, KIND_LABELS, LAYOUTS, normalizeKind, type Layout } from "./ir";
 import { buildTree, defaultExpanded, pairDumps, parseDumpName, type ParsedDump, type TreeNode } from "./irtree";
 import { functionToGraph, edgeSig } from "./graphBuild";
+import { useSystemDark } from "./theme";
+import "./graph.css";
 
 type VNode = G6Node;
 
@@ -70,9 +80,16 @@ class CanvasErrorBoundary extends Component<{ children: ReactNode; onError: (msg
   render() {
     if (this.state.error) {
       return (
-        <div className="center">
-          <p>此布局渲染失败：{String(this.state.error.message ?? this.state.error)}</p>
-          <p>请在上方布局下拉切换回 force。</p>
+        <div className="irempty">
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <Space orientation="vertical" size={2}>
+                <Typography.Text>此布局渲染失败：{String(this.state.error.message ?? this.state.error)}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>请在上方布局下拉切换回 force。</Typography.Text>
+              </Space>
+            }
+          />
         </div>
       );
     }
@@ -115,35 +132,41 @@ function TreePanel(props: {
   return (
     <div>
       <div
-        className={"treedir" + (open ? " open" : "")}
+        className="irnode"
         style={{ paddingLeft: 4 + depth * 12, cursor: hasChildren ? "pointer" : "default" }}
         onClick={hasChildren ? () => onToggle(node.key) : undefined}
       >
-        <span className="caret">{hasChildren ? (open ? "\u25be" : "\u25b8") : ""}</span>
-        <span className="tlabel" title={moduleName ? node.label + " @ " + moduleName : node.label}>
-          {node.label}{moduleName ? <span className="tmod"> @{moduleName}</span> : null}
+        <span className="irnode-caret">{hasChildren ? (open ? "▾" : "▸") : ""}</span>
+        <span className="irnode-label" title={moduleName ? node.label + " @ " + moduleName : node.label}>
+          {node.label}{moduleName ? <span className="irnode-mod">@{moduleName}</span> : null}
         </span>
-        <span className="treebtns" onClick={(e) => e.stopPropagation()}>
+        <span className="irnode-btns" onClick={(e) => e.stopPropagation()}>
           {bTag && (
-            <button
-              className={"tbtn" + (selected === bTag ? " sel" : "")}
-              title={bTag}
-              onClick={() => onSelect(bTag)}
-            >{before.length ? "前" : "前*"}</button>
+            <Tooltip title={bTag}>
+              <Button
+                size="small" type="text"
+                className={"irnode-btn" + (selected === bTag ? " on" : "")}
+                onClick={() => onSelect(bTag)}
+              >{before.length ? "前" : "前*"}</Button>
+            </Tooltip>
           )}
           {aTag && (
-            <button
-              className={"tbtn" + (!diffActive && selected === aTag ? " sel" : "")}
-              title={aTag}
-              onClick={() => onSelect(aTag)}
-            >{after.length ? "后" : "后*"}</button>
+            <Tooltip title={aTag}>
+              <Button
+                size="small" type="text"
+                className={"irnode-btn" + (!diffActive && selected === aTag ? " on" : "")}
+                onClick={() => onSelect(aTag)}
+              >{after.length ? "后" : "后*"}</Button>
+            </Tooltip>
           )}
           {onDiff && bTag && aTag && (
-            <button
-              className={"tbtn diff" + (active ? " sel" : "")}
-              title="对比该 pass 前后 IR"
-              onClick={() => onDiff(bTag, aTag)}
-            >⇄</button>
+            <Tooltip title="对比该 pass 前后 IR">
+              <Button
+                size="small" type="text"
+                className={"irnode-btn" + (active ? " on" : "")}
+                onClick={() => onDiff(bTag, aTag)}
+              >⇄</Button>
+            </Tooltip>
           )}
         </span>
       </div>
@@ -162,6 +185,8 @@ function TreePanel(props: {
 
 
 export default function GraphView() {
+  const { token } = theme.useToken();
+  const dark = useSystemDark();
   const [staticDoc, setStaticDoc] = useState<IRDoc | null>(null);
   const [remote, setRemote] = useState<Remote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -478,7 +503,7 @@ export default function GraphView() {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (draggingTree.current) {
-        const mainEl = document.querySelector(".main");
+        const mainEl = document.querySelector(".irmain");
         if (mainEl) {
           const rect = mainEl.getBoundingClientRect();
           setTreeWidth(Math.min(Math.max(e.clientX - rect.left, 180), Math.min(560, rect.width - 200)));
@@ -486,10 +511,10 @@ export default function GraphView() {
         return;
       }
       if (!draggingDivider.current) return;
-      const mainEl = document.querySelector(".main");
+      const mainEl = document.querySelector(".irmain");
       if (!mainEl) return;
       const rect = mainEl.getBoundingClientRect();
-      const sidebarEl = mainEl.querySelector(".sidebar");
+      const sidebarEl = mainEl.querySelector(".irdetail");
       const sidebarW = sidebarEl ? sidebarEl.getBoundingClientRect().width : 0;
       // 面板宽度 = 分隔条右缘(=鼠标位置) 到 详情栏左缘 的距离（像素）
       const w = rect.right - sidebarW - e.clientX;
@@ -586,19 +611,24 @@ export default function GraphView() {
     return [...fnKinds].sort().map((k) => [k, viewCount.get(k) ?? 0] as [string, number]);
   }, [fn, graph.nodes]);
 
-  // IR 原文行号 -> 图上可见节点 id（悬停原文行高亮图中节点；折叠时指向所属 comb 聚合节点）
+  // IR 原文行号 -> 图上可见节点 id（悬停原文行高亮图中节点；折叠时指向所属 comb 聚合节点）。
+  // 只登记当前图里真实存在的节点：被类别过滤/搜索隐藏、或被旁路掉的 wire 行没有可见节点，
+  // 若把这类 id 交给 G6 会抛 "Node not found for id"（G6 v5 的 getNodeData 不返回 undefined 而是抛错）。
   const lineMap = useMemo(() => {
     const m = new Map<number, string>();
+    const visible = new Set(graph.nodes.map((n) => n.id));
     fn?.nodes.forEach((n) => {
       if (n.lineNo == null || m.has(n.lineNo)) return;
-      m.set(n.lineNo, visibleIdOf.get(n.id) ?? n.id);
+      const id = visibleIdOf.get(n.id) ?? n.id;
+      if (!visible.has(id)) return;
+      m.set(n.lineNo, id);
     });
     return m;
-  }, [fn, visibleIdOf]);  // 选中节点时，原文面板滚动到对应行并高亮
+  }, [fn, visibleIdOf, graph.nodes]);  // 选中节点时，原文面板滚动到对应行并高亮
   useEffect(() => {
     const ln = selected?.data.lineNo;
     if (ln == null || !irPanelOpen) return;
-    const el = document.querySelector(`.irline[data-ln="${ln}"]`);
+    const el = document.querySelector(`.ir-line[data-ln="${ln}"]`);
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [selected, irPanelOpen]);  const neighbors = useMemo(() => {
     if (!selected || !fn) return null;
@@ -657,13 +687,33 @@ export default function GraphView() {
 
   if (error && !doc && !loadingMsg) {
     return (
-      <div className="center">
-        <p>加载失败：{error}</p>
-        <p>先运行 python scripts/export_ir.py &lt;mlir目录&gt; -o graph.json，或拖拽 .mlir/.json 文件到页面。</p>
+      <div className="irpage irpage-center">
+        <Card size="small" style={{ maxWidth: 620 }}>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <Space orientation="vertical" size={6}>
+                <Typography.Text>加载失败：{error}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  先运行 python scripts/export_ir.py &lt;mlir目录&gt; -o graph.json，或拖拽 .mlir / .json 文件到页面。
+                </Typography.Text>
+              </Space>
+            }
+          />
+        </Card>
       </div>
     );
   }
-  if (!doc && !loadingMsg) return <div className="center">loading…</div>;
+  if (!doc && !loadingMsg) {
+    return (
+      <div className="irpage irpage-center">
+        <Space orientation="vertical" size={10} align="center">
+          <Spin size="large" />
+          <Typography.Text type="secondary">加载中…</Typography.Text>
+        </Space>
+      </div>
+    );
+  }
 
   // 上限按“实际渲染节点数”（折叠后的 graph.nodes）判断，而非函数原始节点数
   const bigGraph = graph.nodes.length > NODE_WARN_LIMIT && graph.nodes.length <= NODE_RENDER_LIMIT;
@@ -671,7 +721,7 @@ export default function GraphView() {
 
   return (
     <div
-      className="app irgraph"
+      className="irpage"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -679,346 +729,470 @@ export default function GraphView() {
         if (f) void onDrop(f);
       }}
     >
-      <header className="toolbar">
-        <strong>pyCircuit Monitor · IR Graph <span style={{color:"#4dd0e1",fontSize:11}}>v3-diff</span></strong>
-        {passes && passes.length > 0 && (
-          <span className="passbar">
-            <button
-              disabled={passIdx <= 0}
-              onClick={() => { setPassTag(passes[passIdx - 1].tag); setSelected(null); setDiffMode(null); }}
-            >◀</button>
-            <span className="stat">{passIdx >= 0 ? (passIdx + 1) + "/" + passes.length : "选择左侧 IR"}</span>
-            <button
-              disabled={passIdx < 0 || passIdx === passes.length - 1}
-              onClick={() => { setPassTag(passes[passIdx + 1].tag); setSelected(null); setDiffMode(null); }}
-            >▶</button>
-          </span>
-        )}
-        {remote && moduleOptions.length > 0 && (
-          <select
-            value={moduleFilter}
-            title="按 module 筛选 IR 文件（树与时间线）；不选显示全部"
-            onChange={(e) => { setModuleFilter(e.target.value); setDiffMode(null); }}
-          >
-            <option value="">全部 module（{remote.files.length} IR）</option>
-            {moduleOptions.map((m) => (
-              <option key={m} value={m}>
-                {m}（{[...moduleMap.values()].filter((v) => v === m).length}）
-              </option>
-            ))}
-          </select>
-        )}
-        <select value={fn?.name ?? ""} onChange={(e) => { setFnName(e.target.value); setSelected(null); }}>
-          {visibleFns.map((f) => (
-            <option key={f.origin + f.name} value={f.name}>
-              {f.name} ({f.nodes.length})
-            </option>
-          ))}
-        </select>
-        <select value={layout} onChange={(e) => setLayout(e.target.value as Layout)}>
-          {LAYOUTS.map((l) => <option key={l} value={l}>{l}</option>)}
-        </select>
-        <label className="chk" title="显示/隐藏节点标签（标签文本会撑大气泡包围盒）">
-          <input
-            type="checkbox" checked={showLabels}
-            onChange={(e) => setShowLabels(e.target.checked)}
-          /> 标签
-        </label>
-        <label className="chk" title="reg 等时序节点拆成输入(D)/输出(Q)两个节点：入边挂 D、出边挂 Q，打断反馈环便于层次布局">
-          <input
-            type="checkbox" checked={splitRegs}
-            onChange={(e) => setSplitRegs(e.target.checked)}
-          /> 消环
-        </label>
-        <label className="chk" title="pyc.comb 域默认折叠成一个聚合大节点（减少渲染节点数）；点击图中的 comb 节点可展开/收起该域">
-          <input
-            type="checkbox" checked={collapseCombs}
-            onChange={(e) => {
-              setCollapseCombs(e.target.checked);
-              setExpandedClusters(new Set());
-            }}
-          /> comb 折叠
-        </label>
-        <span className="searchwrap">
-          <input
-            className="search"
+      <Card
+        size="small"
+        className="irbar"
+        title={
+          <Space size={10} wrap>
+            <span>IR 图谱</span>
+            <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+              {fn
+                ? fn.name + " · " + graph.nodes.length + " 节点 / " + graph.edges.length + " 边"
+                : "选择任务与 pass 后展开 use-def 图"}
+            </Typography.Text>
+            {diff && (
+              <Tag color="processing" variant="outlined">
+                diff +{diff.added.size} / −{diff.removed.size} 节点
+                {diff.addedEdgeSigs ? " · −" + (diff.removedEdges?.length ?? 0) + " / +" + diff.addedEdgeSigs.size + " 边" : ""}
+              </Tag>
+            )}
+          </Space>
+        }
+        extra={
+          <Space size={6}>
+            <Button
+              size="small"
+              type={irPanelOpen ? "primary" : "default"}
+              icon={<FileTextOutlined />}
+              onClick={async () => {
+                setIrPanelOpen(!irPanelOpen);
+                if (!irPanelOpen && remote && passTag && !remote.raws[passTag]) {
+                  await ensureTags([passTag]);
+                }
+              }}
+            >IR 原文</Button>
+            <Tooltip title="也可直接把 .mlir / .json 文件拖到页面上">
+              <Button size="small" icon={<FolderOpenOutlined />} onClick={() => fileInput.current?.click()}>
+                打开文件
+              </Button>
+            </Tooltip>
+          </Space>
+        }
+      >
+        <Space size={[8, 8]} wrap style={{ display: "flex" }}>
+          {passes && passes.length > 0 && (
+            <Space size={4}>
+              <Tooltip title="上一个 pass">
+                <Button
+                  size="small"
+                  icon={<CaretLeftOutlined />}
+                  disabled={passIdx <= 0}
+                  onClick={() => { setPassTag(passes[passIdx - 1].tag); setSelected(null); setDiffMode(null); }}
+                />
+              </Tooltip>
+              <Typography.Text type="secondary" className="irmono" style={{ fontSize: 12, minWidth: 54, textAlign: "center" }}>
+                {passIdx >= 0 ? (passIdx + 1) + " / " + passes.length : "未选择"}
+              </Typography.Text>
+              <Tooltip title="下一个 pass">
+                <Button
+                  size="small"
+                  icon={<CaretRightOutlined />}
+                  disabled={passIdx < 0 || passIdx === passes.length - 1}
+                  onClick={() => { setPassTag(passes[passIdx + 1].tag); setSelected(null); setDiffMode(null); }}
+                />
+              </Tooltip>
+            </Space>
+          )}
+          {remote && moduleOptions.length > 0 && (
+            <Tooltip title="按 module 筛选 IR 文件（树与时间线）；不选显示全部">
+              <Select
+                size="small"
+                value={moduleFilter}
+                style={{ width: 214 }}
+                onChange={(v) => { setModuleFilter(v); setDiffMode(null); }}
+                options={[
+                  { value: "", label: "全部 module（" + remote.files.length + " IR）" },
+                  ...moduleOptions.map((m) => ({
+                    value: m,
+                    label: m + "（" + [...moduleMap.values()].filter((v) => v === m).length + "）",
+                  })),
+                ]}
+              />
+            </Tooltip>
+          )}
+          <Select
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            style={{ width: 268 }}
+            placeholder={visibleFns.length ? "选择函数" : "（无函数）"}
+            value={fn?.name ?? undefined}
+            onChange={(v) => { setFnName(v); setSelected(null); }}
+            options={visibleFns.map((f) => ({ value: f.name, label: f.name + " (" + f.nodes.length + ")" }))}
+          />
+          <Tooltip title="布局算法">
+            <Select
+              size="small"
+              value={layout}
+              style={{ width: 132 }}
+              onChange={(v) => setLayout(v as Layout)}
+              options={LAYOUTS.map((l) => ({ value: l, label: l }))}
+            />
+          </Tooltip>
+          <Tooltip title="显示/隐藏节点标签（标签文本会撑大气泡包围盒）">
+            <Checkbox checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)}>标签</Checkbox>
+          </Tooltip>
+          <Tooltip title="reg 等时序节点拆成输入(D)/输出(Q)两个节点：入边挂 D、出边挂 Q，打断反馈环便于层次布局">
+            <Checkbox checked={splitRegs} onChange={(e) => setSplitRegs(e.target.checked)}>消环</Checkbox>
+          </Tooltip>
+          <Tooltip title="pyc.comb 域默认折叠成一个聚合大节点（减少渲染节点数）；点击图中的 comb 节点可展开/收起该域">
+            <Checkbox
+              checked={collapseCombs}
+              onChange={(e) => { setCollapseCombs(e.target.checked); setExpandedClusters(new Set()); }}
+            >comb 折叠</Checkbox>
+          </Tooltip>
+          <Input
+            size="small"
+            allowClear
+            prefix={<SearchOutlined />}
             placeholder="搜索 SSA 名 / op…"
+            style={{ width: 220 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {search && (
-            <button className="searchclear" title="清空搜索" onClick={() => setSearch("")}>×</button>
-          )}
-        </span>
-        <span className="stat">
-          {graph.nodes.length} nodes / {graph.edges.length} edges
-          {diff && (
-            <span className="diffstat">
-              (+{diff.added.size} / −{diff.removed.size} 节点
-              {diff.addedEdgeSigs ? <span>, −{diff.removedEdges?.length ?? 0} 边 / +{diff.addedEdgeSigs.size} 边</span> : null})
-            </span>
-          )}
-        </span>
-        <button
-          className={irPanelOpen ? "on" : ""}
-          onClick={async () => {
-            setIrPanelOpen(!irPanelOpen);
-            if (!irPanelOpen && remote && passTag && !remote.raws[passTag]) {
-              await ensureTags([passTag]);
-            }
-          }}
-        >IR 原文</button>
-        <button onClick={() => fileInput.current?.click()}>打开 .mlir/.json</button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".mlir,.json,.txt"
-          hidden
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) void onDrop(f); }}
-        />
-      </header>
-      <div className="taskbar">
-        <span className="lbl">auto_perf 任务</span>
-        <select
-          value={taskName}
-          onChange={(e) => {
-            const t = tasks.find((x) => x.name === e.target.value);
-            if (t) selectTask(t);
-          }}
-        >
-          <option value="">{tasks.length ? "选择任务…" : "（未发现任务）"}</option>
-          {tasks.map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.name}{(t.fileCount ?? t.files?.length) ? " (" + (t.fileCount ?? t.files?.length) + " IR)" : ""}
-            </option>
-          ))}
-        </select>
-        <button onClick={() => void refreshTasks()}>刷新</button>
-        {taskDirs.length > 1 && (
-          <span className="passbar">
-            <span className="lbl">IR 组：</span>
-            {taskDirs.map((d) => (
-              <button
-                key={d}
-                className={"chip" + ((remote?.files[0] ?? "").startsWith(d + "/") ? " on" : "")}
-                onClick={() => {
+        </Space>
+        <Space size={[8, 6]} wrap style={{ display: "flex", marginTop: 10 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>auto_perf 任务</Typography.Text>
+          <Select
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            style={{ width: 372 }}
+            placeholder={tasks.length ? "选择任务…" : "（未发现任务）"}
+            value={taskName || undefined}
+            onChange={(v) => {
+              const t = tasks.find((x) => x.name === v);
+              if (t) selectTask(t);
+            }}
+            options={tasks.map((t) => ({
+              value: t.name,
+              label: t.name + ((t.fileCount ?? t.files?.length) ? " (" + (t.fileCount ?? t.files?.length) + " IR)" : ""),
+            }))}
+          />
+          <Button size="small" icon={<ReloadOutlined />} onClick={() => void refreshTasks()}>刷新</Button>
+          {taskDirs.length > 1 && (
+            <>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>IR 组</Typography.Text>
+              <Segmented
+                size="small"
+                value={(remote?.files[0] ?? "").split("/")[0]}
+                options={taskDirs}
+                onChange={(v) => {
                   const t = tasks.find((x) => x.name === taskName);
-                  if (t) selectTask(t, irFlavor, d);
+                  if (t) selectTask(t, irFlavor, String(v));
                 }}
-              >{d}</button>
-            ))}
-          </span>
-        )}
-        <span className="passbar">
-          {(["cpp", "verilator"] as const).map((fl) => (
-            <button
-              key={fl}
-              className={"chip" + (irFlavor === fl ? " on" : "")}
-              onClick={() => {
-                if (irFlavor !== fl) {
-                  setIrFlavor(fl);
-                  const t = tasks.find((x) => x.name === taskName);
-                  if (t) selectTask(t, fl);
-                }
-              }}
-            >{fl}</button>
-          ))}
-        </span>
-        {loadingMsg && <span className="loading">{loadingMsg}</span>}
-        {moduleProgress && <span className="stat" title="正在从各 IR 文件头部检测所属 module">{moduleProgress}</span>}
-        {error && <span className="loading" title={error}>⚠ {error.slice(0, 120)}</span>}
-        {remote && !loadingMsg && (
-          <span className="stat">
-            已缓存 {Object.keys(remote.cache).length}/{remote.files.length} 个 IR（按需拉取，不整包加载）
-          </span>
-        )}
-      </div>
-      <div className="kinds">
-        {presentKinds.map(([k, n]) => (
-          <button
-            key={k}
-            className={"chip" + (kindFilter.has(k) ? " on" : "")}
-            style={{ borderColor: KIND_COLORS[k] }}
-            onClick={() => toggleKind(k)}
-          >
-            <span className="dot" style={{ background: KIND_COLORS[k] }} />
-            {KIND_LABELS[k] ?? k} ({n})
-          </button>
-        ))}
-        {collapseCombs && expandedClusters.size > 0 && (
-          <span
-            className="chip on"
-            style={{ borderColor: "#1e88e5", cursor: "pointer" }}
-            title="点击收起所有已展开的 comb 域"
-            onClick={() => setExpandedClusters(new Set())}
-          >
-            <span className="dot" style={{ background: "#1e88e5" }} />
-            已展开 {expandedClusters.size} 个 comb（点此全部收起）
-          </span>
-        )}
-      </div>
-      <main className="main">
-        <aside className="tree" style={{ width: treeWidth + "px", flexShrink: 0 }}>
-          <div className="treehead">IR 文件（执行树：pass 节点内 前→子嵌套→后）</div>
+              />
+            </>
+          )}
+          <Segmented
+            size="small"
+            value={irFlavor}
+            options={[{ label: "cpp", value: "cpp" }, { label: "verilator", value: "verilator" }]}
+            onChange={(v) => {
+              const fl = v as "cpp" | "verilator";
+              if (irFlavor !== fl) {
+                setIrFlavor(fl);
+                const t = tasks.find((x) => x.name === taskName);
+                if (t) selectTask(t, fl);
+              }
+            }}
+          />
+          {loadingMsg && (
+            <Typography.Text type="warning" style={{ fontSize: 12 }}>
+              <LoadingOutlined spin /> {loadingMsg}
+            </Typography.Text>
+          )}
+          {moduleProgress && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }} title="正在从各 IR 文件头部检测所属 module">
+              <LoadingOutlined spin /> {moduleProgress}
+            </Typography.Text>
+          )}
+          {error && (
+            <Tooltip title={error}>
+              <Typography.Text type="danger" style={{ fontSize: 12 }}>⚠ {error.slice(0, 120)}</Typography.Text>
+            </Tooltip>
+          )}
+          {remote && !loadingMsg && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              已缓存 {Object.keys(remote.cache).length}/{remote.files.length} 个 IR（按需拉取，不整包加载）
+            </Typography.Text>
+          )}
+        </Space>
+        <Space size={[6, 6]} wrap style={{ display: "flex", marginTop: 10 }}>
+          {presentKinds.map(([k, n]) => {
+            const color = KIND_COLORS[k] ?? KIND_COLORS.comb;
+            return (
+              <Tag
+                key={k}
+                variant="outlined"
+                className={"irkind" + (kindFilter.has(k) ? " on" : "")}
+                style={{ borderColor: color }}
+                onClick={() => toggleKind(k)}
+              >
+                <span className="irdot" style={{ background: color }} />
+                {KIND_LABELS[k] ?? k} ({n})
+              </Tag>
+            );
+          })}
+          {collapseCombs && expandedClusters.size > 0 && (
+            <Tag
+              variant="outlined"
+              color="processing"
+              className="irkind on"
+              onClick={() => setExpandedClusters(new Set())}
+              title="点击收起所有已展开的 comb 域"
+            >
+              已展开 {expandedClusters.size} 个 comb（点此全部收起）
+            </Tag>
+          )}
+        </Space>
+      </Card>
+      <div className="irmain">
+        <Card
+          size="small"
+          className="ircard irtreecard"
+          style={{ width: treeWidth }}
+          title={<span>IR 文件</span>}
+          extra={dumps.length ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{dumps.length} 个 dump</Typography.Text> : null}
+        >
           {irTree ? (
             <TreePanel node={irTree} depth={0} expanded={expanded} onToggle={toggleNode}
-              selected={diffMode ? "" : (passTag ?? "")} onSelect={(tag) => { setPassTag(tag); setSelected(null); setDiffMode(null); }}
+              selected={diffMode ? "" : (passTag ?? "")}
+              onSelect={(tag) => { setPassTag(tag); setSelected(null); setDiffMode(null); }}
               onDiff={(b, a) => selectDiff(b, a)}
               diffActive={diffMode?.afterTag}
               moduleMap={moduleMap} />
           ) : (
-            <p className="hint">选择上方任务后，这里按 pass 执行层级展示 IR 文件树。</p>
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={<span style={{ fontSize: 12 }}>选择任务后，这里按 pass 执行层级展示 IR 文件树</span>}
+            />
           )}
-        </aside>
+        </Card>
         <div
-          className="divider"
+          className="irsplit"
           title="拖拽调整文件树宽度"
           onMouseDown={(e) => { e.preventDefault(); draggingTree.current = true; }}
         />
-        <div className="canvas">
+        <Card size="small" className="ircard ircanvascard">
           {bigGraph && !tooBig && (
-            <div className="warn">
-              当前视图 {graph.nodes.length} 节点（函数共 {fn!.nodes.length}），渲染可能卡顿；
-              可保持 comb 折叠、或用搜索/类别过滤缩小范围。
+            <div className="irwarn">
+              <Alert
+                type="warning"
+                showIcon
+                message={"当前视图 " + graph.nodes.length + " 节点（函数共 " + fn!.nodes.length + "），渲染可能卡顿；可保持 comb 折叠、或用搜索/类别过滤缩小范围。"}
+              />
             </div>
           )}
           {remote && !fn ? (
-            <div className="center">
-              <p>已选中任务 {taskName}（{remote.files.length} 个 IR）。</p>
-              <p>请在上方 pass 下拉中选择一个 IR 后展开图。</p>
+            <div className="irempty">
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  <span style={{ fontSize: 12 }}>
+                    已选中任务 {taskName}（{remote.files.length} 个 IR）。<br />
+                    请在左侧文件树或上方 pass 导航中选择一个 IR 后展开图。
+                  </span>
+                }
+              />
             </div>
           ) : tooBig ? (
-            <div className="center">
-              <p>
-                当前视图 {graph.nodes.length} 节点（上限 {NODE_RENDER_LIMIT}），直接渲染会卡死浏览器。
-              </p>
-              <p>
-                建议：保持「comb 折叠」勾选（当前已折叠域不占节点数）、收起部分已展开的 comb、
-                或用搜索/类别过滤缩小范围；函数总节点数 {fn?.nodes.length}。
-              </p>
+            <div className="irempty">
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  <span style={{ fontSize: 12 }}>
+                    当前视图 {graph.nodes.length} 节点（上限 {NODE_RENDER_LIMIT}），直接渲染会卡死浏览器。<br />
+                    建议：保持「comb 折叠」勾选（当前已折叠域不占节点数）、收起部分已展开的 comb，或用搜索/类别过滤缩小范围；函数总节点数 {fn?.nodes.length}。
+                  </span>
+                }
+              />
             </div>
           ) : (
-          <CanvasErrorBoundary key={"eb-" + layout} onError={(msg) => {
-            setLayout("force");
-            setError("布局 " + layout + " 渲染异常，已回退到 force: " + msg);
-          }}>
-          <G6Canvas
-            nodes={renderNodes}
-            edges={graph.edges}
-            layout={layout}
-            hoveredNode={hoveredNode}
-            focusNode={selected?.id ?? null}
-            showLabels={showLabels}
-            onNodeClick={(n) => setSelected(n)}
-            onNodeContextmenu={(n) => {
-              // 右键 comb 聚合节点 -> 展开/收起该域
-              if (n.data.kind === "combbox") {
-                const cluster = n.data.id;
-                setExpandedClusters((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(cluster)) next.delete(cluster);
-                  else next.add(cluster);
-                  return next;
-                });
-              }
-            }}
-          />
-          </CanvasErrorBoundary>
+            <CanvasErrorBoundary key={"eb-" + layout} onError={(msg) => {
+              setLayout("force");
+              setError("布局 " + layout + " 渲染异常，已回退到 force: " + msg);
+            }}>
+              <G6Canvas
+                nodes={renderNodes}
+                edges={graph.edges}
+                layout={layout}
+                dark={dark}
+                primary={token.colorPrimary}
+                hoveredNode={hoveredNode}
+                focusNode={selected?.id ?? null}
+                showLabels={showLabels}
+                onNodeClick={(n) => setSelected(n)}
+                onNodeContextmenu={(n) => {
+                  // 右键 comb 聚合节点 -> 展开/收起该域
+                  if (n.data.kind === "combbox") {
+                    const cluster = n.data.id;
+                    setExpandedClusters((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(cluster)) next.delete(cluster);
+                      else next.add(cluster);
+                      return next;
+                    });
+                  }
+                }}
+              />
+            </CanvasErrorBoundary>
           )}
-        </div>
+        </Card>
         {irPanelOpen && remote && passTag && remote.raws[passTag] && (
           <>
-          <div
-            className="divider"
-            onMouseDown={(e) => { e.preventDefault(); draggingDivider.current = true; }}
-          />
-          <aside className="irpanel" style={{ width: irPanelWidth + "px", flexShrink: 0 }}>
-            <div className="irhead">IR 原文 · {basename(passTag)}（悬停行高亮图中节点）</div>
-            <div className="irtext">
-              {remote.raws[passTag].split("\n").map((line, i) => {
-                const ln = i + 1;
-                const nid = lineMap.get(ln);
-                return (
-                  <div
-                    key={ln}
-                    className={"irline" + (nid ? " hasnode" : "") + (hoveredNode === nid && nid ? " hot" : "") + (selected?.data.lineNo === ln ? " sel" : "")}
-                    onMouseEnter={() => nid && setHoveredNode(nid)}
-                    onMouseLeave={() => nid && setHoveredNode(null)}
-                    onClick={() => nid && setSelected(null)}
-                    data-ln={ln}
-                  >
-                    <span className="ln">{ln}</span>
-                    <span className="code">{line}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </aside>
+            <div
+              className="irsplit"
+              onMouseDown={(e) => { e.preventDefault(); draggingDivider.current = true; }}
+            />
+            <Card
+              size="small"
+              className="ircard irsrcard"
+              style={{ width: irPanelWidth }}
+              title={
+                <span title="悬停行高亮图中节点">
+                  IR 原文 <Typography.Text type="secondary" style={{ fontSize: 12 }}>· {basename(passTag)}</Typography.Text>
+                </span>
+              }
+            >
+              <div className="irtext">
+                {remote.raws[passTag].split("\n").map((line, i) => {
+                  const ln = i + 1;
+                  const nid = lineMap.get(ln);
+                  return (
+                    <div
+                      key={ln}
+                      className={"ir-line" + (nid ? " hasnode" : "") + (hoveredNode === nid && nid ? " hot" : "") + (selected?.data.lineNo === ln ? " sel" : "")}
+                      onMouseEnter={() => nid && setHoveredNode(nid)}
+                      onMouseLeave={() => nid && setHoveredNode(null)}
+                      onClick={() => nid && setSelected(null)}
+                      data-ln={ln}
+                    >
+                      <span className="ln">{ln}</span>
+                      <span className="code">{line}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
           </>
         )}
-        <aside className="sidebar">
+        <Card size="small" className="ircard irdetail" title={<span>详情</span>}>
           {changeSummary && (
-            <div className="changesum">
-              <h3>变更摘要（相对输入 #{passes![0].seq + 1}）</h3>
-              <div className="csrow">
-                <span className="add">+{changeSummary.added}</span>
-                <span className="rem">−{changeSummary.removed}</span>
-                <span>净 {changeSummary.curNodes - changeSummary.baseNodes >= 0 ? "+" : ""}{changeSummary.curNodes - changeSummary.baseNodes}</span>
+            <div className="irsum">
+              <div className="irsum-head">
+                <Typography.Text strong style={{ fontSize: 12 }}>变更摘要</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  相对输入 #{passes![0].seq + 1}
+                </Typography.Text>
               </div>
-              <table className="mtable">
-                <tbody>
-                  <tr><td>输入</td><td>{changeSummary.baseNodes} 节点 / {changeSummary.baseEdges} 边 / {changeSummary.baseFns} 函数</td></tr>
-                  <tr><td>当前</td><td>{changeSummary.curNodes} 节点 / {changeSummary.curEdges} 边 / {changeSummary.curFns} 函数</td></tr>
-                  <tr><td>位置</td><td>#{changeSummary.meta.seq}/{changeSummary.meta.total} · {changeSummary.meta.pass}{moduleMap.get(changeSummary.meta.file) ? " @" + moduleMap.get(changeSummary.meta.file) : ""} (L{changeSummary.meta.level}, {changeSummary.meta.phase})</td></tr>
-                </tbody>
-              </table>
-              <h4>类别分布</h4>
-              <div className="kinds">
+              <Space size={14} className="irsum-nums">
+                <span className="iradd">+{changeSummary.added}</span>
+                <span className="irrem">−{changeSummary.removed}</span>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  净 {changeSummary.curNodes - changeSummary.baseNodes >= 0 ? "+" : ""}
+                  {changeSummary.curNodes - changeSummary.baseNodes}
+                </Typography.Text>
+              </Space>
+              <Descriptions
+                size="small"
+                column={1}
+                colon={false}
+                items={[
+                  {
+                    key: "in",
+                    label: "输入",
+                    children: changeSummary.baseNodes + " 节点 / " + changeSummary.baseEdges + " 边 / " + changeSummary.baseFns + " 函数",
+                  },
+                  {
+                    key: "cur",
+                    label: "当前",
+                    children: changeSummary.curNodes + " 节点 / " + changeSummary.curEdges + " 边 / " + changeSummary.curFns + " 函数",
+                  },
+                  {
+                    key: "pos",
+                    label: "位置",
+                    children: "#" + changeSummary.meta.seq + "/" + changeSummary.meta.total + " · " + changeSummary.meta.pass +
+                      (moduleMap.get(changeSummary.meta.file) ? " @" + moduleMap.get(changeSummary.meta.file) : "") +
+                      " (L" + changeSummary.meta.level + ", " + changeSummary.meta.phase + ")",
+                  },
+                ]}
+              />
+              <div className="irsum-sub">类别分布</div>
+              <Space size={[4, 4]} wrap>
                 {Object.entries(changeSummary.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => (
-                  <span key={k} className="chip on" style={{ borderColor: KIND_COLORS[k] ?? KIND_COLORS.comb }}>
-                    <span className="dot" style={{ background: KIND_COLORS[k] ?? KIND_COLORS.comb }} />{KIND_LABELS[k] ?? k} ({n})
-                  </span>
+                  <Tag key={k} variant="outlined" style={{ borderColor: KIND_COLORS[k] ?? KIND_COLORS.comb }}>
+                    <span className="irdot" style={{ background: KIND_COLORS[k] ?? KIND_COLORS.comb }} />
+                    {KIND_LABELS[k] ?? k} ({n})
+                  </Tag>
                 ))}
-              </div>
+              </Space>
               {changeSummary.perFn.length > 0 && (
                 <>
-                  <h4>函数级变化（前 15）</h4>
-                  <table className="mtable">
-                    <tbody>
-                      {changeSummary.perFn.slice(0, 15).map((x) => (
-                        <tr key={x.name}><td>{x.name}</td><td className="add">+{x.added}</td><td className="rem">−{x.removed}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div className="irsum-sub">函数级变化（前 15）</div>
+                  <div className="irperfn">
+                    {changeSummary.perFn.slice(0, 15).map((x) => (
+                      <div key={x.name} className="irperfn-row">
+                        <span className="irperfn-name" title={x.name}>{x.name}</span>
+                        <span className="iradd">+{x.added}</span>
+                        <span className="irrem">−{x.removed}</span>
+                      </div>
+                    ))}
+                  </div>
                 </>
               )}
             </div>
           )}
           {selected ? (
             <>
-              <h3>{selected.id}</h3>
-              <table>
-                <tbody>
-                  <tr><td>op</td><td>{selected.data.op}</td></tr>
-                  <tr><td>kind</td><td>{normalizeKind(selected.data.kind)}</td></tr>
-                  <tr><td>type</td><td>{selected.data.type}</td></tr>
-                </tbody>
-              </table>
-              {selected.data.attrs && <pre>{JSON.stringify(selected.data.attrs, null, 2)}</pre>}
+              <div className="irdetail-id">{selected.id}</div>
+              <Descriptions
+                size="small"
+                column={1}
+                colon={false}
+                items={[
+                  { key: "op", label: "op", children: selected.data.op },
+                  { key: "kind", label: "kind", children: normalizeKind(selected.data.kind) },
+                  {
+                    key: "type",
+                    label: "type",
+                    children: <Typography.Text code style={{ fontSize: 11.5 }}>{selected.data.type}</Typography.Text>,
+                  },
+                ]}
+              />
+              {selected.data.attrs && <pre className="irpre">{JSON.stringify(selected.data.attrs, null, 2)}</pre>}
               {neighbors && (
                 <>
-                  <h4>前驱 ({neighbors.preds.length})</h4>
-                  <ul>{neighbors.preds.map((p) => <li key={p}>{p}</li>)}</ul>
-                  <h4>后继 ({neighbors.succs.length})</h4>
-                  <ul>{neighbors.succs.map((s) => <li key={s}>{s}</li>)}</ul>
+                  <div className="irsum-sub">前驱 ({neighbors.preds.length})</div>
+                  <Space size={[4, 4]} wrap>
+                    {neighbors.preds.map((p) => (
+                      <Typography.Text key={p} code style={{ fontSize: 11.5 }}>{p}</Typography.Text>
+                    ))}
+                  </Space>
+                  <div className="irsum-sub">后继 ({neighbors.succs.length})</div>
+                  <Space size={[4, 4]} wrap>
+                    {neighbors.succs.map((s) => (
+                      <Typography.Text key={s} code style={{ fontSize: 11.5 }}>{s}</Typography.Text>
+                    ))}
+                  </Space>
                 </>
               )}
             </>
           ) : (
-            <p className="hint">点击节点查看详情；拖拽 .mlir 文件可直接加载。</p>
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={<span style={{ fontSize: 12 }}>点击节点查看详情；拖拽 .mlir 文件可直接加载</span>}
+            />
           )}
-        </aside>
-      </main>
+        </Card>
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".mlir,.json,.txt"
+        hidden
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void onDrop(f); }}
+      />
     </div>
   );
 }

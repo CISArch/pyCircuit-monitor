@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Graph } from "@antv/g6";
 import type { IRNode, Layout } from "./ir";
 
@@ -46,56 +46,78 @@ function buildDagreConfig(base: Record<string, any>, spacing: number): Record<st
   };
 }
 
-const NODE_STROKE = "#0b1418";
-const EDGE_STROKE = "#546e7a";
-// comb 分组的 bubble-sets 颜色（与 comb 类别色一致）
-const COMB_FILL = "rgba(30, 136, 229, 0.08)";
-const COMB_STROKE = "#1e88e5";
-
 /** comb 气泡包络膨胀半径（px）与 dagre 节点间距（px），固定值 */
 const BUBBLE_RADIUS = 6;
 const DAGRE_SPACING = 8;
+
+/** 画布配色：节点填充仍是类别色，描边/边/标签底色跟随页面明暗主题 */
+function palette(dark: boolean) {
+  return dark
+    ? {
+        nodeStroke: "rgba(255,255,255,0.42)",
+        edgeStroke: "rgba(255,255,255,0.38)",
+        labelFill: "rgba(255,255,255,0.88)",
+        labelBg: "#141414",
+        bubbleFill: "rgba(30,136,229,0.10)",
+        bubbleStroke: "#1e88e5",
+      }
+    : {
+        nodeStroke: "rgba(0,0,0,0.55)",
+        edgeStroke: "rgba(38,58,78,0.55)",
+        labelFill: "rgba(0,0,0,0.80)",
+        labelBg: "#ffffff",
+        bubbleFill: "rgba(30,136,229,0.06)",
+        bubbleStroke: "#1e88e5",
+      };
+}
 
 export default function G6Canvas(props: {
   nodes: G6Node[];
   edges: G6Edge[];
   layout: Layout;
   hoveredNode: string | null;
-  /** 点击选中的节点 id：高亮它及上下游直连边/邻点（黄色，其余元素保持默认）；null 清除 */
+  /** 点击选中的节点 id：高亮它及上下游直连边/邻点（主题色，其余元素保持默认）；null 清除 */
   focusNode?: string | null;
   /** 是否显示节点标签（标签会撑大 bubble-sets 的成员包围盒，使气泡显著变大） */
   showLabels?: boolean;
+  /** 页面是否深色主题（决定描边/标签底色） */
+  dark: boolean;
+  /** 强调色（antd colorPrimary）：选中、悬停高亮 */
+  primary: string;
   onNodeClick: (n: G6Node | null) => void;
   /** 右键节点（用于展开/收起 comb 聚合节点） */
   onNodeContextmenu?: (n: G6Node) => void;
 }) {
-  const { nodes, edges, layout, hoveredNode, focusNode = null, showLabels = true, onNodeClick, onNodeContextmenu } = props;
+  const { nodes, edges, layout, hoveredNode, focusNode = null, showLabels = true, dark, primary, onNodeClick, onNodeContextmenu } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<Graph | null>(null);
   const nodeById = useRef(new Map<string, G6Node>());
   const cb = useRef({ onNodeClick, onNodeContextmenu });
+  const pal = useMemo(() => palette(dark), [dark]);
   useEffect(() => {
     cb.current = { onNodeClick, onNodeContextmenu };
   }, [onNodeClick, onNodeContextmenu]);
 
-  // 悬停高亮：热节点描边加亮，离开时恢复默认描边
+  // 悬停高亮：热节点描边换成主题强调色，离开时恢复默认描边
   const prevHover = useRef<string | null>(null);
   useEffect(() => {
     const g = graphRef.current;
     if (!g || g.destroyed) return;
     const prev = prevHover.current;
-    if (prev && prev !== hoveredNode && g.getNodeData(prev)) {
-      g.updateNodeData([{ id: prev, style: { stroke: NODE_STROKE, lineWidth: 1 } }]);
+    // 注意：getNodeData(id) 在 G6 v5 里对不存在的 id 会抛 "Node not found"（不是返回 undefined），
+    // 所以这里必须用不抛异常的 hasNode 判断——原文行可能指向被类别过滤/comb 折叠掉的节点。
+    if (prev && prev !== hoveredNode && g.hasNode(prev)) {
+      g.updateNodeData([{ id: prev, style: { stroke: pal.nodeStroke, lineWidth: 1 } }]);
       g.draw();
     }
-    if (hoveredNode && g.getNodeData(hoveredNode)) {
-      g.updateNodeData([{ id: hoveredNode, style: { stroke: "#ffffff", lineWidth: 2.5 } }]);
+    if (hoveredNode && g.hasNode(hoveredNode)) {
+      g.updateNodeData([{ id: hoveredNode, style: { stroke: primary, lineWidth: 2.5 } }]);
       g.draw();
     }
     prevHover.current = hoveredNode;
-  }, [hoveredNode, nodes]);
+  }, [hoveredNode, nodes, pal.nodeStroke, primary]);
 
-  // 点击高亮：只给选中节点(黄填充)与上下游直连边/邻点(黄描边)上色，
+  // 点击高亮：只给选中节点与上下游直连边/邻点上色，
   // 其余元素保持默认显示不动（恢复时按 nodes/edges 原始配色还原）
   const prevFocus = useRef<{ nodes: Set<string>; edges: Set<string> }>({ nodes: new Set(), edges: new Set() });
   useEffect(() => {
@@ -115,40 +137,40 @@ export default function G6Canvas(props: {
       }
     }
     const fillOf = new Map(nodes.map((n) => [n.id, n.fill]));
-    const strokeOf = new Map(edges.map((e) => [e.id, e.fill ?? EDGE_STROKE]));
+    const strokeOf = new Map(edges.map((e) => [e.id, e.fill ?? pal.edgeStroke]));
     const nodeUpdates: any[] = [];
     const edgeUpdates: any[] = [];
     for (const id of new Set([...prevFocus.current.nodes, ...hitNodes])) {
-      if (!g.getNodeData(id)) continue;
+      if (!g.hasNode(id)) continue;
       const isFocus = id === focus;
       nodeUpdates.push({
         id,
         style: hitNodes.has(id)
           ? {
               opacity: 1,
-              ...(isFocus ? { fill: "#ffca28" } : {}),
-              stroke: "#ffb300",
+              ...(isFocus ? { fill: primary } : {}),
+              stroke: primary,
               lineWidth: isFocus ? 2.5 : 2,
             }
-          : { opacity: 1, fill: fillOf.get(id) ?? "#455a64", stroke: NODE_STROKE, lineWidth: 1 },
+          : { opacity: 1, fill: fillOf.get(id) ?? "#455a64", stroke: pal.nodeStroke, lineWidth: 1 },
       });
     }
     for (const id of new Set([...prevFocus.current.edges, ...hitEdges])) {
-      if (!g.getEdgeData(id)) continue;
+      if (!g.hasEdge(id)) continue;
       edgeUpdates.push({
         id,
         style: hitEdges.has(id)
-          ? { opacity: 1, stroke: "#ffb300", lineWidth: 2.2 }
-          : { opacity: 1, stroke: strokeOf.get(id) ?? EDGE_STROKE, lineWidth: 1 },
+          ? { opacity: 1, stroke: primary, lineWidth: 2.2 }
+          : { opacity: 1, stroke: strokeOf.get(id) ?? pal.edgeStroke, lineWidth: 1 },
       });
     }
     prevFocus.current = { nodes: hitNodes, edges: hitEdges };
     if (nodeUpdates.length) g.updateNodeData(nodeUpdates);
     if (edgeUpdates.length) g.updateEdgeData(edgeUpdates);
     if (nodeUpdates.length || edgeUpdates.length) g.draw();
-  }, [focusNode, nodes, edges]);
+  }, [focusNode, nodes, edges, pal, primary]);
 
-  // 创建 / 销毁 Graph 实例（一次）
+  // 创建 / 销毁 Graph 实例（一次；明暗主题变化时按新配色重建）
   useEffect(() => {
     const container = containerRef.current!;
     const g = new Graph({
@@ -163,22 +185,23 @@ export default function G6Canvas(props: {
         style: {
           size: (d: any) => d?.style?.size ?? 10,
           fill: (d: any) => d?.style?.fill ?? "#455a64",
-          stroke: NODE_STROKE,
+          stroke: pal.nodeStroke,
           lineWidth: 1,
           labelText: (d: any) => d?.style?.labelText ?? "",
           labelPlacement: "bottom",
-          labelFontSize: 10,
-          labelFill: "#cfd8dc",
+          labelFontSize: 11,
+          labelFill: pal.labelFill,
           labelBackground: true,
-          labelBackgroundFill: "rgba(13,20,24,0.72)",
-          labelBackgroundRadius: 3,
-          labelPadding: [1, 3],
+          labelBackgroundFill: pal.labelBg,
+          labelBackgroundOpacity: 0.78,
+          labelBackgroundRadius: 4,
+          labelPadding: [2, 5],
         },
       } as any,
       edge: {
         type: "line",
         style: {
-          stroke: (d: any) => d?.style?.stroke ?? EDGE_STROKE,
+          stroke: (d: any) => d?.style?.stroke ?? pal.edgeStroke,
           lineWidth: 1,
           lineDash: (d: any) => d?.style?.lineDash,
           endArrow: true,
@@ -223,7 +246,7 @@ export default function G6Canvas(props: {
       g.destroy();
       graphRef.current = null;
     };
-  }, []);
+  }, [pal, primary]);
 
   // 数据 / 布局 / 气泡半径更新：
   // - 数据或布局变化 -> 全量 setData + relayout + render（会 autoFit 视口）
@@ -257,17 +280,18 @@ export default function G6Canvas(props: {
         edgeR0: BUBBLE_RADIUS * 0.7,
         edgeR1: BUBBLE_RADIUS * 1.3,
         style: {
-          fill: COMB_FILL,
-          stroke: COMB_STROKE,
+          fill: pal.bubbleFill,
+          stroke: pal.bubbleStroke,
           lineWidth: 1.5,
           labelText: id,
           labelPlacement: "top",
           labelFontSize: 10,
-          labelFill: COMB_STROKE,
+          labelFill: pal.bubbleStroke,
           labelBackground: true,
-          labelBackgroundFill: "rgba(13,20,24,0.72)",
-          labelBackgroundRadius: 3,
-          labelPadding: [1, 3],
+          labelBackgroundFill: pal.labelBg,
+          labelBackgroundOpacity: 0.78,
+          labelBackgroundRadius: 4,
+          labelPadding: [1, 4],
         },
       }));
     (g as unknown as { setPlugins: (p: unknown) => void }).setPlugins(plugins as any);
@@ -301,7 +325,7 @@ export default function G6Canvas(props: {
       : baseCfg;
     (g as unknown as { setLayout: (o: unknown) => void }).setLayout(cfg);
     void g.render().catch((err) => console.error("[IR Graph] G6 渲染失败:", err));
-  }, [nodes, edges, layout, showLabels]);
+  }, [nodes, edges, layout, showLabels, pal]);
 
   return <div ref={containerRef} className="g6canvas" style={{ position: "absolute", inset: 0 }} />;
 }

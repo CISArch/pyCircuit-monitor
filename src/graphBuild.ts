@@ -262,6 +262,26 @@ export function functionToGraph(
     for (const [member, proxy] of collapsed.proxyOf) visibleIdOf.set(member, proxy);
   }
 
+  // 旁路节点（wire/alias）的目标可能被 comb 折叠成聚合节点，或本身就是「没有节点的 comb 区 id」；
+  // 这里沿 visibleIdOf 再解析一次，并剔除指向不可见节点的条目——原文行悬停/高亮不再指向空节点
+  // （G6 v5 的 getNodeData 对缺失 id 是抛错而不是返回 undefined）。
+  const finalizeVisibleIdOf = (ns: G6Node[]) => {
+    const vis = new Set(ns.map((n) => n.id));
+    for (const [from, to] of [...visibleIdOf]) {
+      if (from === to) continue;
+      let cur = to;
+      const seen = new Set<string>([from]);
+      while (!seen.has(cur)) {
+        seen.add(cur);
+        const next = visibleIdOf.get(cur);
+        if (next == null || next === cur) break;
+        cur = next;
+      }
+      if (vis.has(cur)) visibleIdOf.set(from, cur);
+      else visibleIdOf.delete(from);
+    }
+  };
+
   // ---- 消环模式：seq 时序节点拆成 输入(D)/输出(Q) 两个节点，打断反馈环成 DAG ----
   if (splitRegs) {
     const inDeg = new Map<string, number>();
@@ -300,6 +320,7 @@ export function functionToGraph(
       );
       // 消环拆分后原始 id 不在图上：悬停等指向 Q 输出端
       for (const id of splitIds) visibleIdOf.set(id, id + SUFFIX_OUT);
+      finalizeVisibleIdOf(nodes);
       return { nodes, edges, visibleIdOf };
     }
   }
@@ -319,17 +340,25 @@ export function functionToGraph(
         data: { id: gid, op: "(removed)", kind: "removed", type: "?" },
       });
     }
+  }
+  finalizeVisibleIdOf(nodes);
+  // 被删边的两端必须都落在当前图（含 ghost）上：折叠成 comb 聚合/被旁路的端点先映射，
+  // 映射不到就整条丢弃——否则 dagre 布局会抛 "Node not found for id"，整张图被回退到 force。
+  if (diff) {
+    const visIds = new Set(nodes.map((n) => n.id));
+    const endId = (id: string) => (diff.removed.has(id) ? id : visibleIdOf.get(id) ?? id);
     for (const re of diff.removedEdges ?? []) {
-      if (ids.has(re.source) || ids.has(re.target)) {
-        edges.push({
-          id: "rm-" + edgeSig(re),
-          source: re.source,
-          target: re.target,
-          label: "removed",
-          fill: REMOVED_EDGE_FILL,
-          dashed: true,
-        });
-      }
+      const source = endId(re.source);
+      const target = endId(re.target);
+      if (source === target || !visIds.has(source) || !visIds.has(target)) continue;
+      edges.push({
+        id: "rm-" + edgeSig(re),
+        source,
+        target,
+        label: "removed",
+        fill: REMOVED_EDGE_FILL,
+        dashed: true,
+      });
     }
   }
   return { nodes, edges, visibleIdOf };

@@ -1,38 +1,59 @@
 # pyCircuit-monitor
 
-pyCircuit 的**测试监控台 + IR 可视化**统一前端。前身 pyCircuit-graph（仓库已更名，
-旧 URL 自动重定向），IR 图谱保留为其中一个功能页，新增 auto_perf 实时监控台首页。
+pyCircuit 的**测试监控台 + IR 可视化**统一前端与 **auto_perf 通用 runner** 的 monorepo：
+`src/` + `server/` + `scripts/` 为监控台（Vite + React + AntV G6，端口 **4173**），
+`auto_perf/` 为测试机器人 runner（Python，端口 **8790**，多 baseline registry/adapter）。
+前身 pyCircuit-graph（仓库已更名，旧 URL 自动重定向），IR 图谱保留为其中一个功能页。
+2026-11-26 起 monitor 与 runner 收拢进同一仓库（原 pyCircuit-monitor-v2 重构并回，
+此后不再区分 v1/v2，只有一个版本）。
 
-四个功能页（顶部导航切换，URL `?view=` 持久化）：
+五个功能页（顶部导航切换，URL `?view=` 持久化）：
 
-1. **监控台（默认首页）** — auto_perf 测试机器人（DavinciBaseLine，HTTP :8790）的实时状态、历史与结果
+1. **监控台（默认首页）** — auto_perf 测试机器人（本仓库 `auto_perf/`，HTTP :8790）的实时状态、历史与结果
 2. **最佳** — 迁移自飞书机器人 `最佳` 命令：各远端分支按 P/V ratio 从大到小排名（见下）
-3. **流水线** — auto_perf 三条流水线（perf / mt / backend）的配置：多线程档位与后端综合（`?view=pipelines`）
-4. **IR 图谱** — 原有 pyc MLIR use-def 图可视化（pass 时间线 / diff）
+3. **流水线** — auto_perf 三条流水线（perf / mt / backend）的配置：池宽档位与后端综合（`?view=pipelines`）
+4. **代码对比** — 任选两条测试记录，按文件列出各自生成的 C++ 源码差异并查看统一 diff（`?view=cppdiff`）
+5. **IR 图谱** — 原有 pyc MLIR use-def 图可视化（pass 时间线 / diff）
+
+## auto_perf runner（:8790）
+
+- **通用 runner + baseline registry**：`baselines.yaml` 注册多个 baseline
+  （当前 `davinci`＝私有 trace-matrix 设计数据、`ibex`＝公开 RISC-V CPU，program 模式），
+  runner 代码与具体设计无关，设计差异收敛在 adapter；结果带 `baseline` 字段。
+  仓库**不带** baseline 数据：`baselines/` 用本地 symlink（`davinci`→`DavinciBaseLine`、
+  `ibex`→`pycircuit-riscv-cpu-baseline`）或 compose 挂载接入；`baselines.yaml` 本地维护
+  不入库（模板 `baselines.yaml.example`）。
+- **手动提测可带 baseline 与参数**：`POST /api/tasks {baseline, params}`；`params` 为
+  `-旗标[=值]` / `NAME=值` 空格分隔字符串或 `{pycc_args, env}` 对象（与飞书手动指令同语法），
+  带参任务分支标签追加 ` [参数]` 后缀、独立成行，不覆盖无参数基线；`result.params`
+  落 result.json / execution.log 头部，监控台历史表「参数」列与任务详情「参数」行展示。
+- **三条流水线** perf / mt / backend 代码原样保留；mt/backend 由分支名正则白名单控制。
+- 本地验证：`cd auto_perf && PYTHONPATH=src python3 -m unittest discover -s tests`。
+- 部署与切换记录见 `DEPLOY.md`；后续阶段（ibex adapter、submodule 化、镜像拆分）
+  见 `auto_perf/README.md` 与 `baselines.yaml.example` 注释。
 
 ## 监控台（Dashboard）
 
 - **实时状态**：机器人在线状态与队列计数（`/api/autoperf/health` 代理，5s 轮询）；
   正在运行的任务实时高亮，execution.log 5s 轮询尾部跟踪自动滚动；
-  排队/运行明细（分支名 + SHA + 等待时长）在宿主机 dev 模式下经 `AUTO_PERF_STATE_DB`
-  （机器人 SQLite 状态库，只读 SELECT）提供，容器部署下自动降级为仅计数。
-- **排队任务也在表里**：读取机器人状态库（`AUTO_PERF_STATE_DB`，WAL，容器内以只读挂载 + 复制到临时目录读取），
-  把尚未开始的任务以「排队」行并入历史表；表格顺序 = 排队 → 运行中 → 已结束，组内按时间倒序
-  （最后入队的排最前）；「运行中」状态与分支/SHA 按**具体目录**判定：同一 SHA 常被重复测多次
+  排队/运行明细（分支名 + SHA + 等待时长）经 `AUTO_PERF_STATE_DB`
+  （机器人 SQLite 状态库，只读 SELECT；WAL 库在只读挂载下复制到临时目录读取，3s 缓存）提供。
+- **排队任务也在表里**：把尚未开始的任务以「排队」行并入历史表；表格顺序 = 排队 → 运行中 → 已结束，
+  组内按时间倒序（最后入队的排最前）；「运行中」状态与分支/SHA 按**具体目录**判定：同一 SHA 常被重复测多次
   （多份 `task-*` 目录），队列里那条 running 行按 `started_at` 与目录名内嵌时刻就近对齐，
   只有它命中的目录显示运行中、其余无 result.json 的显示「已中断」，分支名直接取目录名中段；
   时间统一显示为 `11/20 10:09:12`。排队行无日志、不可点开。
-- **历史列表（页面首屏）**：全部 `task-*` 目录（含 result.json 摘要：类型 / 状态 / 分支 / SHA /
-  摘要指标 · cycle/s 几何均值 / MATCH 数 / 耗时），状态 / 类型 / 分支过滤，10s 自动刷新；
+- **历史列表（页面首屏）**：全部 `task-*` 目录（含 result.json 摘要：类型 / 状态 / 分支 / **Baseline** /
+  SHA / 摘要指标 · cycle/s 几何均值 / MATCH 数 / **参数** / 耗时），状态 / 类型 / 分支过滤，10s 自动刷新；
   流水线列区分**性能**（perf，目录名无后缀）、**多线程**（mt，`-mt` 后缀）、**后端**（backend，`-backend` 后缀），
   摘要列按流水线显示各自的主指标（perf=P/V、mt=最佳加速比、backend=Vivado LUT 或「工具不可用」）；
   分页浏览（默认 10 条/页，可选 10/20/50/100；表体不滚动，页码按钮在右下角，形如 `< 1 2 3 4 … 12 >`），标题行内嵌机器人在线状态与
   运行/排队/各状态计数，运行中任务以一条提示条置顶。
 - **任务详情**（位于顶部状态卡与历史表之间，选中即滚入视野；首屏自动选中运行中任务）：按流水线分支渲染——
   perf 为逐 trace 双后端对比表（cycle/s / Verilator cycle/s / P/V / MATCH）+ 同分支 P/V 走势图；
-  mt 为 trace × 线程档矩阵 + 最佳档/加速比摘要；backend 为 Yosys 资源与 Vivado 实现两个区块（见「流水线」一节）。
-  三者都有 execution.log 分页查看（带行号整页翻页，无内部滚动条；默认末页，运行中任务 5s 跟随最新页）与
-  一键「在 IR 图谱中查看」该任务的 pass dump 时间线。
+  mt 为 trace × 池宽矩阵 + 最佳档/加速比摘要；backend 为 Yosys 资源与 Vivado 实现两个区块（见「流水线」一节）。
+  三者都有 execution.log 分页查看（带行号整页翻页，无内部滚动条；默认末页，运行中任务 5s 跟随最新页）、
+  一键「在 IR 图谱中查看」该任务的 pass dump 时间线与「C++ 对比 →」跳代码对比页（预设该记录为基线）。
 
 ### 手动提测
 
@@ -40,29 +61,58 @@ pyCircuit 的**测试监控台 + IR 可视化**统一前端。前身 pyCircuit-g
 （带分支名补全，数据来自机器人 `remote_refs`），回车或点「提交测试」即调用机器人
 Local API 入队；成功后提示 `已入队：<分支> @<sha8>（task <id>）`，失败（分支/哈希不存在、
 格式不对、机器人不可达）以红色块给出机器人返回的**原始错误**（含候选分支清单）。
-可选「流水线」多选框指定只跑哪几条（默认 `auto` = 全部）；响应带回机器人返回的
-`tasks:[{pipeline,task_id}]` 与 `warnings`，多流水线一次性入队时成功提示会逐条列出。
-接口：`POST /api/autoperf/submit {commit, pipelines?}`（`pipelines` 为 `"auto"` 或
-`["perf","mt","backend"]` 子集；服务端转发到 `:8790/api/tasks`，含自动回调地址）。
+可选「流水线」多选框指定只跑哪几条（默认 `auto` = 全部）；可选 **baseline** 下拉
+（来自 `GET /api/autoperf/baselines`）与**手动参数**输入框（`--flag=v A=B …`，旗标透传给
+pycc 生成、`NAME=值` 作为运行期环境变量；带参数的测试会独立成行，不覆盖无参数基线）。
+响应带回机器人返回的 `tasks:[{pipeline,task_id}]` 与 `warnings`，多流水线一次性入队时
+成功提示会逐条列出。
+接口：`POST /api/autoperf/submit {commit, pipelines?, baseline?, params?}`（`pipelines` 为
+`"auto"` 或 `["perf","mt","backend"]` 子集；服务端转发到 `:8790/api/tasks`，含自动回调地址）。
 
 ### API（dev 与容器共用 `server/api.ts`，零 npm 依赖）
 
-- `GET /api/autoperf/tasks` — 任务列表 + result.json 摘要（gmCps/gmPV/MATCH/耗时，3s 缓存）
+- `GET /api/autoperf/tasks` — 任务列表 + result.json 摘要（gmCps/gmPV/MATCH/耗时，3s 缓存）+ `baseline`/`params` 与 `cppFiles`/`cppBytes` 快照统计
 - `GET /api/autoperf/task?name=<dir>` — 完整 result.json + execution.log 尾部 + 文件清单
+- `GET /api/autoperf/baselines` — baseline 注册表只读代理（不含私有路径）
+- `GET /api/autoperf/cppfiles?task=<dir>` — 该任务的生成源码清单（只读 `cpp/index.json`，含 size/sha1）
+- `GET /api/autoperf/cppdiff?base=<dir>&target=<dir>` — 文件级对比（same/changed/added/removed + 汇总）
+- `GET /api/autoperf/cppdiff?base=<dir>&target=<dir>&path=<rel>[&offset=&limit=]` — 单文件统一 diff，**按行分页**（默认每页 1200 行、上限 3000；整份 diff 只算一次并缓存，翻页从缓存切片；返回 `totalLines/nextOffset/hasMore`，硬上限 30 万行 / 8 MB / 40 万行）
+- `GET /api/autoperf/cppdiffstats?base=<dir>&target=<dir>&paths=<rel>…` — 文件列表的 `+N/−M` 行数统计（按可见页批量取；只返回计数不含 hunk，单次上限 80 个路径）
 - `GET /api/autoperf/log?task=<dir>&path=<rel>&page=<N|last>&lines=<M>` — 日志分页读取（.log/.txt/.json/.csv/.rpt；页码 1 起或 `last`=末页，每页 20–500 行，按 8MB 尾部窗口计页；不带 page 参数返回全文 text）
 - `GET /api/autoperf/health` — 代理机器人 `/api/health`（`AUTO_PERF_API_BASE`，默认 `127.0.0.1:8790`），透传 `counts` / `counts_by_pipeline` / `tools`
 - `GET|PUT /api/autoperf/pipelines` — 代理机器人 `/api/pipelines`（GET 读 `{revision,pipelines,tools}`；PUT 带 `expected_revision` 保存 mt/backend 配置，400 校验失败 / 409 revision 冲突**原样透传**）
 - `POST /api/autoperf/pipelines/probe` — 代理机器人 `/api/pipelines/probe`，检测后端工具（Vivado/Yosys）版本与可用性
-- `GET /api/autoperf/queue` — 机器人 SQLite 状态库的 pending/running 明细（可选，容器内不可用时返回 `available:false`）
+- `GET /api/autoperf/queue` — 排队/运行中明细（读机器人状态库；只读挂载下用临时副本读取，3s 缓存）
 - `GET /api/autoperf/file|head|count?task=<name>&path=<rel>` — .mlir 读取（大文件流式，见 IR 图谱一节）
 - `GET /api/autoperf/taskfiles?task=<name>` — 单任务的 pass dump 清单（IR 页按需取，列表接口只给 `fileCount`）
+- `GET /api/autoperf/best`、`GET /api/autoperf/refs`、`GET /api/autoperf/count`、`GET /api/autoperf/pvcurve` — 最佳排名 / 远端分支引用 / 计数 / P/V 纪录曲线
+- `POST /api/autoperf/callback` — 机器人结果回调（submit 入队时代填的 callback_url 指向本服务）
 - **省流量**：轮询接口（tasks/task/log/queue/best/refs/health）均带 `ETag`，配合 `If-None-Match` 在内容未变时返回 `304`（0 字节）；>2 KB 的 JSON 与静态 JS/CSS/HTML 按 `Accept-Encoding` 做 gzip；哈希文件名走 `immutable` 一年缓存；页面隐藏时前端暂停轮询。
-- `GET /api/autoperf/queue` — 排队/运行中明细（读机器人状态库；只读挂载下用临时副本读取，3s 缓存）
 - 均有路径校验，禁止越出日志根目录。
+
+## 代码对比（C++ 源码 diff）
+
+测试任务完成 C++ 代码生成后，机器人把生成的源码（`.cpp/.hpp/.h/.hh/.inc/.c`）压缩存到该任务
+目录的 `cpp/` 下：`cpp/index.json`（路径 / 原始字节数 / SHA-1 / 存储路径）+
+`cpp/files/<相对路径>.gz`（生成代码重复度高，gzip 后约为原始的 1/10）。没有快照的旧任务
+会在页面上明确提示，不参与对比。
+
+页面（`?view=cppdiff`，支持深链 `&base=<task>&target=<task>`，`&mode=split` 直接进双栏）
+占满浏览器宽度；顶部两个可搜索下拉只列**有快照**的记录（时间 · 分支 · SHA · 流水线），
+左右分别为基线 / 目标，可一键交换。选中后给出文件级统计（修改 / 新增 / 删除 / 相同）
+与文件表：状态、路径、**`+新增/−删除 行数`**（按当前可见页批量取），带「只看变更」开关、
+状态筛选、路径过滤、分页；左栏默认较窄（约 1/4 视口），拖拽中间分隔条可调宽（双击复位、
+宽度记在 localStorage），窄屏自动上下堆叠。
+点文件在右侧查看 diff，可用「单栏 / 双栏」切换：单栏是统一 diff（双行号、hunk 头）；双栏是
+基线/目标并排、按行配对，长行在各自半栏内换行。**超长差异增量加载**：首屏只取约 1200 行，
+往下滚到接近底部自动取下一页（也可点「加载更多」），顶部汇总 +N/−M 始终是全文件口径；
+代码按 C++ 词法着色（关键字 / 内建类型 / 字符串 / 数字 / 注释 / 预处理），明暗主题各一套
+配色。差异由服务端 `patience` 行级算法计算并缓存，浏览器只渲染当前页，6 万行的生成文件
+首屏也能秒开。
 
 ## 流水线（三条流水线配置）
 
-auto_perf 除原有 perf 流水线外新增两条：**mt**（同一 trace 在 1/2/4/8… 线程档下跑 cycle/s
+auto_perf 除原有 perf 流水线外新增两条：**mt**（同一 trace 在不同池宽档下跑 cycle/s
 矩阵，给出最佳档与加速比）与 **backend**（Yosys 资源统计 + Vivado 综合/实现，
 LUT/FF/BRAM/DSP 与 WNS/TNS）。两条都按**分支名正则**匹配是否执行，目录名分别加 `-mt` / `-backend` 后缀。
 
@@ -70,18 +120,17 @@ LUT/FF/BRAM/DSP 与 WNS/TNS）。两条都按**分支名正则**匹配是否执�
 
 - **主线（性能）** — 只读说明，perf 行为不变；
 - **多线程** — 启用开关、正则多行输入（一行一条，`#` 开头为注释）、**测试命中**（用机器人
-  `remote_refs` 的分支列表在浏览器本地跑 `RegExp`，非法正则就地报错、不发请求）、线程档位
-  （逗号分隔，如 `1,2,4,8`）、超时秒数；
-- **后端综合** — 启用开关、正则、part（默认 `xc7z020clg400-1`）、时钟 ns（默认 10）、
-  top（默认 `v5_superscalar_v5_core`）、directive、整体超时（默认 14400s）、Vivado 路径、
-  license、max_threads、Yosys（路径/超时/Nangate45 面积开关）、仅综合开关，
-  **检测工具**调用 probe 显示版本或错误原文。
+  `remote_refs` 的分支列表在浏览器本地跑 `RegExp`，非法正则就地报错、不发请求）、池宽档位
+  （逗号分隔的**非负整数**，0=每核一 worker，保持输入顺序、第一档=串行基线，如 `1,0,2,4,8`）、超时秒数；
+- **后端综合** — 启用开关、正则、part（默认 `xcku5p-ffva676-2-e`）、时钟 ns（默认 10）、
+  directive、整体超时（默认 14400s）、Vivado 路径、license、max_threads、Yosys（路径/超时/
+  Nangate45 面积开关）、仅综合开关，**检测工具**调用 probe 显示版本或错误原文。
 
 页面顶部显示三条流水线的运行/排队计数与最近一次结果（复用 `tasks` 列表按 pipeline 过滤）。
 保存走 `PUT /api/autoperf/pipelines`（带 `revision`），成功后按机器人返回刷新；
 `409` 提示先「刷新」再保存，`400` 直接显示后端错误文本。
 
-任务详情按流水线分支渲染：perf 保持逐 trace 双后端表 + P/V 走势；mt 为 `trace × 线程档`
+任务详情按流水线分支渲染：perf 保持逐 trace 双后端表 + P/V 走势；mt 为 `trace × 池宽`
 cycle/s 矩阵（另列最佳加速比与 MATCH）+ 最佳档摘要；backend 为 Yosys 资源（总 cells、DFF、
 memories、wire bits、cell 类型 Top N、可选 Nangate45 面积）与 Vivado（LUT/FF/BRAM/DSP、WNS/TNS、
 报告路径）两个区块；日志分页三者一致。
@@ -90,7 +139,7 @@ memories、wire bits、cell 类型 Top N、可选 Nangate45 面积）与 Vivado�
 
 飞书机器人 `最佳`（`best` / `分支最佳`）命令的网页版，口径完全一致：
 
-- 从机器人状态库 `remote_refs` 取**全部远端分支的当前 head SHA**（77 个）；
+- 从机器人状态库 `remote_refs` 取**全部远端分支的当前 head SHA**；
 - 每个分支取该 SHA 上**最新一次已完成测试**（pass/partial/fail/timeout）的 result.json；
 - 对 rows 求算术平均：PyCircuit cycle/s（跳过 error 行）、Verilator cycle/s（跳过
   verilator_error 行）、P/V ratio；与飞书 `_average_metrics` 同算法；
@@ -103,8 +152,11 @@ memories、wire bits、cell 类型 Top N、可选 Nangate45 面积）与 Vivado�
 
 ```bash
 # 监控台指向工作区日志目录（容器里等价挂载为 /data/auto_perf_logs）
-AUTO_PERF_LOG_DIR=/path/to/auto_perf_logs npm run dev
+AUTO_PERF_LOG_DIR=/path/to/auto_perf_logs npm install && npm run dev
 # dev 模式默认读取 ~/.local/state/auto-perf/state.sqlite3 提供 queue 明细（可选）
+
+# runner 本地验证
+cd auto_perf && PYTHONPATH=src python3 -m unittest discover -s tests
 ```
 
 ```bash
@@ -118,31 +170,37 @@ python scripts/export_ir.py pass_ir -o graph.json
 
 # 2. 启动界面（public/graph.json 会被加载；也可以直接拖拽 .mlir 文件到页面）
 cp graph.json public/graph.json   # 若内容有更新
-npm install && npm run dev
+npm run dev
 ```
 
 ## Docker 部署
 
 ```bash
-docker compose up -d --build
-# 服务监听 http://localhost:4173
+cp auto_perf/.env.example auto_perf/.env      # 填飞书凭据等（不入库）
+cp baselines.yaml.example baselines.yaml      # 按 baseline 数据路径修改（不入库）
+docker compose up -d --build                  # 监控台 :4173
+docker compose -f compose.auto-perf.yaml up -d  # runner :8790
 ```
 
-- 镜像两阶段构建：build 阶段产出 dist；serve 阶段用 `docker/serve.mjs` + `server/api.ts`
+- 监控台镜像两阶段构建：build 阶段产出 dist；serve 阶段用 `docker/serve.mjs` + `server/api.ts`
   （零依赖纯 Node 静态 + API 服务器，无 node_modules，Node 24 原生执行 .ts）。
-- `compose.yaml` 把日志目录只读挂载为 `/data/auto_perf_logs`
-  （改挂载路径即可接自己的日志），并通过 `extra_hosts: host.docker.internal`
+  `compose.yaml` 把日志目录只读挂载为 `/data/auto_perf_logs`，经 `extra_hosts: host.docker.internal`
   代理宿主机 8790 的机器人 health；资源限制 1 CPU / 128M，带 healthcheck 与日志轮转。
+- runner 镜像基于 `auto_perf/Dockerfile`（Ubuntu + MLIR 19 + Verilator + Yosys + ccache +
+  Vivado 运行库）；`compose.auto-perf.yaml` 挂载 `auto_perf/.env`、`baselines.yaml` 与各
+  baseline 数据目录（本机路径，按需修改），共用电 ~/.local/state/auto-perf 状态库与
+  auto_perf_logs 日志目录——**不要同时启动两个 runner 容器**。
 
 ## IR 图谱
 
-pyCircuit 编译器产出的 pyc 方言 .mlir 文件（供 DavinciBaseLine 使用）是 SSA 形式的硬件 IR。
+pyCircuit 编译器产出的 pyc 方言 .mlir 文件是 SSA 形式的硬件 IR。
 基于 [AntV G6](https://g6.antv.antgroup.com/) 按函数渲染 use-def 图：
 
 1. **scripts/export_ir.py** — 把 .mlir 解析为 graph.json（纯 Python 正则 SSA 解析，无需 MLIR 绑定）
 2. **Web 界面** — Vite + React + AntV G6
 
-### auto_perf 任务联动
+页面外壳（控制条、文件树、原文/详情面板）与监控台/最佳/流水线共用 antd 组件与明暗主题；
+IR 图谱专属配色与画布/等宽文本布局集中在 `src/graph.css`（`--ir-*` 变量按 `html[data-theme]` 切换）。
 
 ### auto_perf 任务联动
 

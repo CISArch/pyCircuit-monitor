@@ -1,0 +1,45 @@
+services:
+  auto-perf-v2-smoke:
+    image: auto-perf-v2:latest
+    container_name: auto-perf-v2-smoke
+    restart: "no"
+    mac_address: "90:5a:08:bc:d9:b9"
+    ports:
+      - "8791:8790"
+    env_file:
+      - ./auto_perf/.env
+    environment:
+      AUTO_PERF_BASELINES: /app/baselines.yaml
+      AUTO_PERF_CXX: clang++
+      AUTO_PERF_BASELINE: davinci
+      AUTO_PERF_HTTP_PORT: "8790"
+      AUTO_PERF_STATE_DB: /home/lidongzhe/v2-smoke/state.sqlite3
+      AUTO_PERF_WORK_DIR: /home/lidongzhe/v2-smoke/work
+      AUTO_PERF_LOG_DIR: /home/lidongzhe/v2-smoke/logs
+      AUTO_PERF_COMMIT_CACHE: /home/lidongzhe/v2-smoke/pycircuit.git
+      AUTO_PERF_LOCAL_ROOTS: /opt/DavinciBaseLine
+      AUTO_PERF_DRY_RUN_FEISHU: "1"
+      AUTO_PERF_FEISHU_CHAT_ID: oc_smoke
+      AUTO_PERF_FEISHU_APP_ID: ""
+      AUTO_PERF_FEISHU_APP_SECRET: ""
+      AUTO_PERF_AREA_ENABLED: "0"
+      AUTO_PERF_POLL_INTERVAL_S: "3600"
+      XILINXD_LICENSE_FILE: /home/ubuntu/.Xilinx/licenses/Xilinx.lic
+      AUTO_PERF_VIVADO_BIN: /opt/Xilinx/2026.2/Vivado/bin/vivado
+      AUTO_PERF_VIVADO_LICENSE_FILE: /home/ubuntu/.Xilinx/licenses/Xilinx.lic
+      AUTO_PERF_YOSYS_BIN: yosys
+      HTTP_PROXY: http://192.168.0.100:17897
+      HTTPS_PROXY: http://192.168.0.100:17897
+      http_proxy: http://192.168.0.100:17897
+      https_proxy: http://192.168.0.100:17897
+      NO_PROXY: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+      no_proxy: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+    volumes:
+      - ./auto_perf:/app/auto_perf
+      - ./baselines.yaml:/app/baselines.yaml:ro
+      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/app/baselines/davinci:ro
+      - /home/lidongzhe/pycircuit-workspace/pycircuit-riscv-cpu-baseline:/app/baselines/ibex:ro
+      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/opt/DavinciBaseLine
+      - /home/lidongzhe/v2-smoke:/home/lidongzhe/v2-smoke
+      - /home/lidongzhe/Xilinx:/opt/Xilinx:ro
+      - ${HOME}/.Xilinx/licenses:/home/ubuntu/.Xilinx/licenses:ro

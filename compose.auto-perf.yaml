@@ -1,0 +1,65 @@
+services:
+  auto-perf:
+    build: ./auto_perf
+    image: auto-perf-v2:latest
+    container_name: auto-perf-v2
+    restart: unless-stopped
+    mac_address: "90:5a:08:bc:d9:b9"
+    ports:
+      - "8790:8790"
+    env_file:
+      - ./auto_perf/.env
+    environment:
+      # Baseline registry: baseline roots are mounted under /app/baselines.
+      AUTO_PERF_BASELINES: /app/baselines.yaml
+      AUTO_PERF_BASELINE: davinci
+      AUTO_PERF_CXX: clang++
+      # Shared cross-task compiler cache. The image ships ccache but no compile
+      # path used it (0 hits / 0 misses until 2026-11-25); this directory is
+      # host-mounted via ~/.cache/auto-perf so hits survive container restarts.
+      CCACHE_DIR: /home/ubuntu/.cache/auto-perf/ccache
+      CCACHE_MAXSIZE: 30G
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      # CMake initializes <LANG>_COMPILER_LAUNCHER from these env vars, so the
+      # pycc build picks up ccache without patching flows/scripts/pyc in the
+      # tested pyCircuit tree.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      AUTO_PERF_LOG_DIR: /workspace/auto_perf_logs
+      AUTO_PERF_LOG_RETENTION_DAYS: "7"
+      # Hard cap for the whole log tree; over the cap the oldest tasks lose
+      # their pass_ir/ snapshots (execution.log / result.json are kept).
+      AUTO_PERF_LOG_MAX_GB: "100"
+      AUTO_PERF_LOCAL_ROOTS: /opt/DavinciBaseLine
+      # Per-pass IR dump is opt-in since 2026-11-25: it cost ~28s of pycc emit
+      # plus several GB per task. Enable only for runs that need IR-graph
+      # snapshots (phase/max-lines below match the old always-on settings).
+      AUTO_PERF_DUMP_PASS_IR: "0"
+      # AUTO_PERF_DUMP_PASS_IR_PHASE: both
+      # AUTO_PERF_DUMP_PASS_IR_MAX_LINES: "0"
+      AUTO_PERF_AREA_ENABLED: "0"
+      AUTO_PERF_AREA_TIMEOUT_S: "14400"
+      XILINXD_LICENSE_FILE: /home/ubuntu/.Xilinx/licenses/Xilinx.lic
+      AUTO_PERF_VIVADO_BIN: /opt/Xilinx/2026.2/Vivado/bin/vivado
+      AUTO_PERF_VIVADO_LICENSE_FILE: /home/ubuntu/.Xilinx/licenses/Xilinx.lic
+      AUTO_PERF_YOSYS_BIN: yosys
+      AUTO_PERF_PATH_DISPLAY_MAP: /workspace/auto_perf_logs=/home/lidongzhe/pycircuit-workspace/auto_perf_logs
+      HTTP_PROXY: http://192.168.0.100:17897
+      HTTPS_PROXY: http://192.168.0.100:17897
+      http_proxy: http://192.168.0.100:17897
+      https_proxy: http://192.168.0.100:17897
+      NO_PROXY: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+      no_proxy: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+    volumes:
+      - ./auto_perf:/app/auto_perf
+      - ./baselines.yaml:/app/baselines.yaml:ro
+      # Phase 1: baseline checkouts are mounted; Phase 2 replaces these with
+      # git submodules baked into the image/build context.
+      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/app/baselines/davinci:ro
+      - /home/lidongzhe/pycircuit-workspace/pycircuit-riscv-cpu-baseline:/app/baselines/ibex:ro
+      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/opt/DavinciBaseLine
+      - /home/lidongzhe/pycircuit-workspace/auto_perf_logs:/workspace/auto_perf_logs
+      - ${HOME}/.local/state/auto-perf:/home/ubuntu/.local/state/auto-perf
+      - ${HOME}/.cache/auto-perf:/home/ubuntu/.cache/auto-perf
+      - /home/lidongzhe/Xilinx:/opt/Xilinx:ro
+      - ${HOME}/.Xilinx/licenses:/home/ubuntu/.Xilinx/licenses:ro

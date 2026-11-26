@@ -1,0 +1,92 @@
+/* ===================== 代码对比（生成源码 diff） ===================== */
+/* 全宽页面：左栏固定宽度（可拖拽），右栏占满剩余空间；窄屏回退上下堆叠。 */
+.cppdiff-body { display: flex; align-items: stretch; }
+.cppdiff-files { flex: none; min-width: 0; }
+.cppdiff-divider {
+  flex: none; width: 12px; cursor: col-resize; touch-action: none;
+  display: flex; justify-content: center; align-items: stretch;
+}
+.cppdiff-divider::after {
+  content: ""; width: 2px; border-radius: 2px; margin: 6px 0;
+  background: #2a3441; transition: background 0.12s;
+}
+.cppdiff-divider:hover::after, .cppdiff-divider.dragging::after { background: #4dd0e1; }
+.cppdiff-pane { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 900px) {
+  .cppdiff-body { flex-wrap: wrap; }
+  .cppdiff-files { width: 100% !important; }
+  .cppdiff-divider { display: none; }
+  .cppdiff-pane { flex-basis: 100%; width: 100%; }
+}
+
+.cppdiff-path { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.cppdiff-path-strong { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.cppdiff-code {
+  border-radius: 8px; padding: 6px 0; max-height: 620px; overflow: auto;
+  font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; line-height: 1.5;
+}
+.cppdiff-hunk { margin: 2px 0; }
+.cppdiff-hunkhead { padding: 2px 10px; user-select: none; }
+.cppdiff-line { display: flex; white-space: pre; }
+.cppdiff-code .ln { width: 52px; min-width: 52px; text-align: right; padding-right: 8px; user-select: none; }
+.cppdiff-code .sg { width: 14px; min-width: 14px; text-align: center; user-select: none; }
+.cppdiff-code .tx { padding-right: 12px; }
+
+/* 文件列表的 +/- 行数 */
+.cppdiff-stat { display: inline-flex; gap: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.cppdiff-stat .add { color: #81c784; }
+.cppdiff-stat .del { color: #e57373; }
+
+/* 增量加载尾部：居中的加载指示 / 按钮 / 完成提示 */
+.cppdiff-more {
+  display: flex; justify-content: center; align-items: center;
+  padding: 10px 0 12px; color: #6a7f95; font-size: 12px;
+}
+
+/* C++ 词法着色（src/cppHighlight.ts 产出 tok-* 类名）。 */
+.cppdiff-code .tok-kw { color: #c792ea; }
+.cppdiff-code .tok-type { color: #4dd0e1; }
+.cppdiff-code .tok-lit { color: #ffcb6b; }
+.cppdiff-code .tok-str { color: #c3e88d; }
+.cppdiff-code .tok-num { color: #f78c6c; }
+.cppdiff-code .tok-com { color: #6a7f95; font-style: italic; }
+.cppdiff-code .tok-pre { color: #ff9cac; }
+
+/* 双栏（并排）：左右各一半，行按 hunk 对齐；长行在各自半栏内换行。 */
+.cppdiff-code-split .cppdiff-srow { display: flex; align-items: stretch; }
+.cppdiff-code-split .cppdiff-scell { display: flex; flex: 1 1 0; width: 50%; min-width: 0; }
+.cppdiff-code-split .cppdiff-scell + .cppdiff-scell { border-left: 1px solid #1a2230; }
+.cppdiff-code-split .cppdiff-scell .tx {
+  flex: 1 1 auto; min-width: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 8px;
+}
+
+html[data-theme="dark"] .cppdiff-code { background: #05070b; border: 1px solid #1a2230; }
+html[data-theme="light"] .cppdiff-code { background: #fff; border: 1px solid #e8e8e8; }
+html[data-theme="dark"] .cppdiff-code .ln { color: #46586c; }
+html[data-theme="light"] .cppdiff-code .ln { color: #b0b0b0; }
+html[data-theme="dark"] .cppdiff-code .tx { color: #c9d6e3; }
+html[data-theme="light"] .cppdiff-code .tx { color: #333; }
+html[data-theme="dark"] .cppdiff-hunkhead { background: #0d1a22; color: #4dd0e1; }
+html[data-theme="light"] .cppdiff-hunkhead { background: #f0f7fa; color: #0e7490; }
+html[data-theme="dark"] .cppdiff-code .add { background: rgba(129, 199, 132, 0.13); }
+html[data-theme="dark"] .cppdiff-code .del { background: rgba(229, 115, 115, 0.13); }
+html[data-theme="light"] .cppdiff-code .add { background: #e6ffec; }
+html[data-theme="light"] .cppdiff-code .del { background: #ffebe9; }
+html[data-theme="dark"] .cppdiff-code .add .tx, html[data-theme="dark"] .cppdiff-code .add .sg { color: #a5d6a7; }
+html[data-theme="dark"] .cppdiff-code .del .tx, html[data-theme="dark"] .cppdiff-code .del .sg { color: #ef9a9a; }
+html[data-theme="light"] .cppdiff-code .add .tx, html[data-theme="light"] .cppdiff-code .add .sg { color: #1a7f37; }
+html[data-theme="light"] .cppdiff-code .del .tx, html[data-theme="light"] .cppdiff-code .del .sg { color: #cf222e; }
+html[data-theme="light"] .cppdiff-code-split .cppdiff-scell + .cppdiff-scell { border-left-color: #eee; }
+html[data-theme="light"] .cppdiff-divider::after { background: #d9d9d9; }
+html[data-theme="light"] .cppdiff-divider:hover::after, html[data-theme="light"] .cppdiff-divider.dragging::after { background: #0e7490; }
+html[data-theme="light"] .cppdiff-stat .add { color: #1a7f37; }
+html[data-theme="light"] .cppdiff-stat .del { color: #cf222e; }
+
+html[data-theme="light"] .cppdiff-code .tok-kw { color: #7c3aed; }
+html[data-theme="light"] .cppdiff-code .tok-type { color: #0e7490; }
+html[data-theme="light"] .cppdiff-code .tok-lit { color: #b45309; }
+html[data-theme="light"] .cppdiff-code .tok-str { color: #1a7f37; }
+html[data-theme="light"] .cppdiff-code .tok-num { color: #b45309; }
+html[data-theme="light"] .cppdiff-code .tok-com { color: #8b949e; }
+html[data-theme="light"] .cppdiff-code .tok-pre { color: #a21caf; }

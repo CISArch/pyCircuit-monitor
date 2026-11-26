@@ -26,6 +26,10 @@ const MIME = {
 
 const api = autoPerfApi({ logRoot: LOG_ROOT })
 
+// a stray error must not take the whole server down; log and keep serving
+process.on('uncaughtException', (e) => console.error('uncaughtException:', e))
+process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e))
+
 function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname)
   if (rel.endsWith('/')) rel += 'index.html'

@@ -1,6 +1,7 @@
 import { Layout, Segmented, Space, Typography, theme } from "antd";
 import { useCallback, useState } from "react";
 import Best from "./Best";
+import CppDiff from "./CppDiff";
 import Dashboard from "./Dashboard";
 import GraphView from "./GraphView";
 import Pipelines from "./Pipelines";
@@ -8,16 +9,17 @@ import { ThemeShell } from "./theme";
 
 declare const __BUILD_ID__: string;
 
-/** 监控台/最佳/流水线统一内容宽度；IR 图谱保持全宽。 */
+/** 监控台/最佳/流水线统一内容宽度；IR 图谱与代码对比保持全宽。 */
 const CONTENT_MAX_WIDTH = 1440;
 
-type View = "monitor" | "best" | "pipelines" | "graph";
+type View = "monitor" | "best" | "pipelines" | "graph" | "cppdiff";
 
 function readView(): View {
   const p = new URLSearchParams(location.search);
   if (p.get("view") === "graph") return "graph";
   if (p.get("view") === "best") return "best";
   if (p.get("view") === "pipelines") return "pipelines";
+  if (p.get("view") === "cppdiff") return "cppdiff";
   if (p.get("task")) return "graph"; // 旧深链 ?task=... 直接进 IR 图谱
   return "monitor";
 }
@@ -39,6 +41,15 @@ function Shell() {
     setView("graph");
   }, []);
 
+  /** 打开代码对比页；?base= 预设一条记录（另一条由用户在页面里选）。 */
+  const openCppDiff = useCallback((task?: string) => {
+    const p = new URLSearchParams();
+    p.set("view", "cppdiff");
+    if (task) p.set("base", task);
+    history.replaceState(null, "", location.pathname + "?" + p.toString());
+    setView("cppdiff");
+  }, []);
+
   const openTask = useCallback((task: string) => {
     history.replaceState(null, "", location.pathname);
     setPendingTask(task);
@@ -57,6 +68,8 @@ function Shell() {
     setView(next);
   }, []);
 
+  const fullWidth = view === "graph" || view === "cppdiff";
+
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Layout.Header
@@ -68,8 +81,8 @@ function Shell() {
         <div
           style={{
             display: "flex", alignItems: "center", gap: 16,
-            maxWidth: view === "graph" ? undefined : CONTENT_MAX_WIDTH,
-            margin: view === "graph" ? undefined : "0 auto",
+            maxWidth: fullWidth ? undefined : CONTENT_MAX_WIDTH,
+            margin: fullWidth ? undefined : "0 auto",
             paddingInline: 16, height: "100%",
           }}
         >
@@ -83,6 +96,7 @@ function Shell() {
               { label: "监控台", value: "monitor" },
               { label: "最佳", value: "best" },
               { label: "流水线", value: "pipelines" },
+              { label: "代码对比", value: "cppdiff" },
               { label: "IR 图谱", value: "graph" },
             ]}
           />
@@ -93,12 +107,21 @@ function Shell() {
           </Space>
         </div>
       </Layout.Header>
-      <Layout.Content style={{ padding: view === "graph" ? 0 : 14, background: token.colorBgLayout }}>
+      <Layout.Content
+        style={{
+          padding: view === "graph" ? 0 : view === "cppdiff" ? 12 : 14,
+          background: token.colorBgLayout,
+        }}
+      >
         {view === "graph" ? (
           <GraphView key={graphKey} />
+        ) : view === "cppdiff" ? (
+          <CppDiff />
         ) : (
           <div style={{ maxWidth: CONTENT_MAX_WIDTH, margin: "0 auto", width: "100%" }}>
-            {view === "monitor" && <Dashboard onOpenGraph={openGraph} openTask={pendingTask} />}
+            {view === "monitor" && (
+              <Dashboard onOpenGraph={openGraph} onOpenCppDiff={openCppDiff} openTask={pendingTask} />
+            )}
             {view === "best" && <Best onOpenTask={openTask} />}
             {view === "pipelines" && <Pipelines onOpenTask={openTask} />}
           </div>

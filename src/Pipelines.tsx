@@ -41,7 +41,7 @@ const DEFAULT_MT: MtForm = { enabled: false, patterns: "", threads: "1,2,4,8", t
 const DEFAULT_BE: BeForm = {
   enabled: false,
   patterns: "",
-  part: "xc7z020clg400-1",
+  part: "xcku5p-ffva676-2-e",
   clock_ns: 10,
   top: "v5_superscalar_v5_core",
   directive: "default",
@@ -70,10 +70,11 @@ function parseThreads(text: string): number[] | null {
   for (const p of parts) {
     if (!/^\d+$/.test(p)) return null;
     const n = Number(p);
-    if (!Number.isFinite(n) || n <= 0 || n > 1024) return null;
+    if (!Number.isFinite(n) || n < 0 || n > 1024) return null;
     if (!nums.includes(n)) nums.push(n);
   }
-  return nums.sort((a, b) => a - b);
+  // 保持输入顺序：第一档 = 串行基线。
+  return nums;
 }
 
 const numOr = (v: unknown, fallback: number): number =>
@@ -213,7 +214,7 @@ export default function Pipelines(props: { onOpenTask: (task: string) => void })
   const buildMt = useCallback((): MtConfig | null => {
     const threads = parseThreads(mt.threads);
     if (!threads) {
-      setMsg({ ok: false, text: "线程档位格式不对：用逗号分隔的正整数，例如 1,2,4,8" });
+      setMsg({ ok: false, text: "池宽档位格式不对：逗号分隔的非负整数，0=每核一 worker，例如 1,0,2,4,8" });
       return null;
     }
     return { enabled: mt.enabled, patterns: splitPatterns(mt.patterns), threads, timeout_s: mt.timeout_s };
@@ -452,7 +453,7 @@ export default function Pipelines(props: { onOpenTask: (task: string) => void })
             spellCheck={false}
           />
         </Field>
-        <Field label="线程档位" hint="逗号分隔的正整数，第一档作为基线档（如 1,2,4,8）">
+        <Field label="池宽档位" hint="逗号分隔的池宽档：1=串行基线，0=每核一 worker（如 1,0,2,4,8）">
           <Input
             value={mt.threads}
             onChange={(e) => setMt({ ...mt, threads: e.target.value })}
@@ -524,10 +525,10 @@ export default function Pipelines(props: { onOpenTask: (task: string) => void })
             spellCheck={false}
           />
         </Field>
-        <Field label="part" hint="FPGA 型号，默认 xc7z020clg400-1">
+        <Field label="part" hint="当前后端只跑 Yosys，Vivado 暂不启用；保留供以后">
           <Input value={be.part} onChange={(e) => setBe({ ...be, part: e.target.value })} style={{ width: 260 }} spellCheck={false} />
         </Field>
-        <Field label="时钟（ns）" hint="约束周期，默认 10 ns（100 MHz）">
+        <Field label="时钟（ns）" hint="Vivado 约束周期；当前不启用 Vivado">
           <InputNumber
             min={0.1} step={1} value={be.clock_ns} style={{ width: 180 }}
             onChange={(v) => setBe({ ...be, clock_ns: typeof v === "number" ? v : DEFAULT_BE.clock_ns })}
@@ -536,7 +537,7 @@ export default function Pipelines(props: { onOpenTask: (task: string) => void })
         <Field label="top" hint="顶层模块名，默认 v5_superscalar_v5_core">
           <Input value={be.top} onChange={(e) => setBe({ ...be, top: e.target.value })} style={{ width: 320 }} spellCheck={false} />
         </Field>
-        <Field label="directive" hint="Vivado synth_design 的 directive">
+        <Field label="directive" hint="Vivado synth_design 的 directive（当前不启用）">
           <Select
             value={be.directive} style={{ width: 260 }}
             onChange={(v) => setBe({ ...be, directive: v })}
@@ -549,7 +550,7 @@ export default function Pipelines(props: { onOpenTask: (task: string) => void })
             onChange={(v) => setBe({ ...be, timeout_s: typeof v === "number" ? v : DEFAULT_BE.timeout_s })}
           />
         </Field>
-        <Field label="Vivado 路径" hint="合成可执行文件名或绝对路径（容器内需可执行）">
+        <Field label="Vivado 路径" hint="当前不启用 Vivado；保留供以后">
           <Input value={be.vivado_bin} onChange={(e) => setBe({ ...be, vivado_bin: e.target.value })} style={{ width: 320 }} spellCheck={false} />
         </Field>
         <Field label="license 路径" hint="Vivado license 文件（可空，走默认环境）">
