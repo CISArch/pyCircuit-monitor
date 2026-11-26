@@ -475,6 +475,13 @@ def run_mt_task(
                         / "baseline"
                         / f"{stem}.json",
                     )
+                    _copy(
+                        align_out / "rtl/replay.json",
+                        artifacts.directory
+                        / "mt"
+                        / "rtl"
+                        / f"{stem}.json",
+                    )
                 else:
                     # 后续档首条 trace：align 自带 compare（rtl 顺带刷新）。
                     if code != 0:
@@ -540,6 +547,7 @@ def run_mt_task(
             run_rows[tier] = tier_rows
             run_status[tier] = _run_status(tier_rows, timed_out)
 
+        runs: list[dict[str, Any]] = []
         for tier in threads:
             rows = run_rows.get(tier, [])
             runs.append(
