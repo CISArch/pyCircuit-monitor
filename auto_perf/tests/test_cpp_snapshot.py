@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -40,7 +39,7 @@ class CppSnapshotTests(unittest.TestCase):
             for entry in index["files"]:
                 original = (source / entry["path"]).read_bytes()
                 stored = (task_dir / "cpp" / entry["stored"]).read_bytes()
-                self.assertEqual(gzip.decompress(stored), original)
+                self.assertEqual(stored, original)
                 self.assertEqual(entry["size"], len(original))
                 self.assertEqual(entry["sha1"], hashlib.sha1(original).hexdigest())
 

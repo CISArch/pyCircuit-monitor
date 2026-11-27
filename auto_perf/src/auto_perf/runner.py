@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 from datetime import datetime, timezone
 import json
@@ -246,8 +245,8 @@ def _save_generated_cpp(
     """Persist the generated C++ sources next to the task result.
 
     The monitor diffs two tasks' generated code, so the sources must outlive
-    the per-task workspace. Files are gzip-compressed (generated C++ is very
-    repetitive) and indexed with their uncompressed size and SHA-1.
+    the per-task workspace. Files are stored verbatim (plain text) and
+    indexed with their size and SHA-1.
     """
 
     if artifacts.directory is None:
@@ -275,10 +274,10 @@ def _save_generated_cpp(
                 truncated = True
                 break
             rel = path.relative_to(source).as_posix()
-            stored = f"files/{rel}.gz"
+            stored = f"files/{rel}"
             destination = target / stored
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(gzip.compress(data, mtime=0))
+            destination.write_bytes(data)
             files.append(
                 {
                     "path": rel,

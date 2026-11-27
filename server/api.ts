@@ -130,9 +130,10 @@ function summarizeResult(result: any, namePipeline: Pipeline): Record<string, un
 // ---- generated C++ snapshots: index + line diff ---------------------------
 //
 // A task's generated sources are persisted as
-//   <task>/cpp/index.json + <task>/cpp/files/<rel>.gz
+//   <task>/cpp/index.json + <task>/cpp/files/<rel>
 // with {path, size, sha1, stored} per file, so two tasks can be compared
 // without touching the (large, uncompressed) source trees.
+// Files are stored verbatim (plain text); older tasks kept them gzipped.
 
 export interface CppIndexEntry {
   path: string
@@ -377,7 +378,7 @@ const CPP_DIFF_MAX_TEXT = 8 * 1024 * 1024
 const CPP_DIFF_MAX_LINES = 400_000
 const CPP_DIFF_CONTEXT = 3
 const CPP_DIFF_MAX_OUT = 4000
-const CPP_GZ_MAX = 32 * 1024 * 1024
+const CPP_STORED_MAX = 32 * 1024 * 1024
 // 单文件 diff 分页：一次最多算这么多行，客户端滚到底再取下一页
 const CPP_DIFF_FULL_MAX = 300_000
 const CPP_DIFF_PAGE_DEFAULT = 1200
@@ -407,23 +408,39 @@ function splitSourceLines(text: string): { lines: string[]; truncated: boolean }
   return { lines, truncated: false }
 }
 
-/** Inflate one stored source; bounded by the index size and a hard byte cap. */
+/** Read one stored source (plain text; legacy tasks gzipped), bounded by the index size and a hard byte cap. */
 async function readStoredSource(
   dir: string, entry: CppIndexEntry,
 ): Promise<{ text: string; truncated: boolean }> {
   const filesDir = resolve(dir, 'cpp', 'files')
-  const full = resolve(filesDir, entry.path + '.gz')
-  if (!full.startsWith(filesDir + sep)) throw new Error('invalid path')
-  const st = await stat(full).catch(() => null)
-  if (!st?.isFile()) throw new Error('stored file missing')
-  if (st.size > CPP_GZ_MAX) throw new Error('stored file too large')
-  if (entry.size > CPP_DIFF_MAX_TEXT) throw new Error('file too large to diff')
-  const buf = await readFile(full)
-  const out = gunzipSync(buf, { maxOutputLength: CPP_DIFF_MAX_TEXT + 1 })
-  if (out.length > CPP_DIFF_MAX_TEXT) {
-    return { text: out.subarray(0, CPP_DIFF_MAX_TEXT).toString('utf-8'), truncated: true }
+  const guard = (full: string): string => {
+    if (!full.startsWith(filesDir + sep)) throw new Error('invalid path')
+    return full
   }
-  return { text: out.toString('utf-8'), truncated: false }
+  const plain = guard(resolve(filesDir, entry.path))
+  const gz = guard(resolve(filesDir, entry.path + '.gz'))
+  const pst = await stat(plain).catch(() => null)
+  const legacy = !pst?.isFile()
+  if (legacy) {
+    const gst = await stat(gz).catch(() => null)
+    if (!gst?.isFile()) throw new Error('stored file missing')
+    if (gst.size > CPP_STORED_MAX) throw new Error('stored file too large')
+  } else if (pst!.size > CPP_STORED_MAX) {
+    throw new Error('stored file too large')
+  }
+  if (entry.size > CPP_DIFF_MAX_TEXT) throw new Error('file too large to diff')
+  const buf = await readFile(legacy ? gz : plain)
+  if (legacy) {
+    const out = gunzipSync(buf, { maxOutputLength: CPP_DIFF_MAX_TEXT + 1 })
+    if (out.length > CPP_DIFF_MAX_TEXT) {
+      return { text: out.subarray(0, CPP_DIFF_MAX_TEXT).toString('utf-8'), truncated: true }
+    }
+    return { text: out.toString('utf-8'), truncated: false }
+  }
+  if (buf.length > CPP_DIFF_MAX_TEXT) {
+    return { text: buf.subarray(0, CPP_DIFF_MAX_TEXT).toString('utf-8'), truncated: true }
+  }
+  return { text: buf.toString('utf-8'), truncated: false }
 }
 
 /** Read the last ~64KB of a file and return its final `maxLines` lines. */
