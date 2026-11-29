@@ -122,7 +122,7 @@ export default function Best(props: { onOpenTask: (task: string) => void }) {
         >
           <PVChart
             points={chartPoints}
-            title="按测试时间累计的最高 P/V（仅标出刷新纪录的提交，点击可查看该任务）"
+            title="按测试时间累计的最高 P/V（仅全 PASS 任务；仅标出刷新纪录的提交，点击可查看该任务）"
             color={token.colorPrimary}
             mutedColor={token.colorTextSecondary}
             borderColor={token.colorBorderSecondary}

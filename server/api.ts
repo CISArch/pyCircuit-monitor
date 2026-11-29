@@ -1030,13 +1030,15 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
       return
     }
 
-    // 历史最高 P/V 纪录曲线：按测试时间排序，只保留刷新最高值的点（阶跃）
+    // 历史最高 P/V 纪录曲线：仅全 pass 任务，按测试时间排序，只保留刷新最高值的点（阶跃）
     if (url.pathname === '/api/autoperf/pvcurve') {
       void getTasks()
         .then((body: any) => {
           const rows = (body.tasks ?? [])
             // P/V 是 perf 流水线的指标；mt 的基线行虽同结构，但不进 P/V 纪录曲线
             .filter((t: any) => (t.pipeline ?? 'perf') === 'perf')
+            // partial/fail/timeout 的 P/V 不代表完整跑分，不进纪录曲线
+            .filter((t: any) => t.status === 'pass')
             .filter((t: any) => t.hasResult && typeof t.gmPV === 'number' && t.ts)
             .sort((a: any, b: any) => Date.parse(a.ts) - Date.parse(b.ts))
           const points: any[] = []

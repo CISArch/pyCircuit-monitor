@@ -85,7 +85,7 @@ pycc 生成、`NAME=值` 作为运行期环境变量；带参数的测试会独�
 - `GET /api/autoperf/queue` — 排队/运行中明细（读机器人状态库；只读挂载下用临时副本读取，3s 缓存）
 - `GET /api/autoperf/file|head|count?task=<name>&path=<rel>` — .mlir 读取（大文件流式，见 IR 图谱一节）
 - `GET /api/autoperf/taskfiles?task=<name>` — 单任务的 pass dump 清单（IR 页按需取，列表接口只给 `fileCount`）
-- `GET /api/autoperf/best`、`GET /api/autoperf/refs`、`GET /api/autoperf/count`、`GET /api/autoperf/pvcurve` — 最佳排名 / 远端分支引用 / 计数 / P/V 纪录曲线
+- `GET /api/autoperf/best`、`GET /api/autoperf/refs`、`GET /api/autoperf/count`、`GET /api/autoperf/pvcurve` — 最佳排名 / 远端分支引用 / 计数 / P/V 纪录曲线（仅统计全 pass 任务）
 - `POST /api/autoperf/callback` — 机器人结果回调（submit 入队时代填的 callback_url 指向本服务）
 - **省流量**：轮询接口（tasks/task/log/queue/best/refs/health）均带 `ETag`，配合 `If-None-Match` 在内容未变时返回 `304`（0 字节）；>2 KB 的 JSON 与静态 JS/CSS/HTML 按 `Accept-Encoding` 做 gzip；哈希文件名走 `immutable` 一年缓存；页面隐藏时前端暂停轮询。
 - 均有路径校验，禁止越出日志根目录。
