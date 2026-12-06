@@ -1,0 +1,32 @@
+# 统一优化选项：所有 baseline 的生成 / 编译 / 运行选项集中在此定义与管理。
+# 覆盖顺序（高 → 低）：
+#   任务 knobs.options > SQLite options 设置 > 本文件 defaults > overrides[baseline] > 脚本内置回退
+# monitor 在任务执行前把最终值翻译为 PYC_OPT_* 环境变量注入两端脚本；
+# davinci 另生成 PYC_CPP_PARAMS JSON（build_pycircuit_module 零改动消费）。
+defaults:
+  generate:            # pycc 生成
+    logic_depth: 4096
+    extra_pycc_args: ""
+  build:               # 编译
+    cxx: g++
+    cxx_opt: "-O3"
+    verilator_opt: "-O3"
+    jobs: 8
+  run:                 # 运行
+    dhry_runs: 1000
+    max_cycles: 100000000
+overrides:
+  davinci:
+    generate:
+      logic_depth: 65535
+      hierarchy: hierarchical
+      noinline: true
+      split: module
+      pch: true
+      compile_budget: false
+      shard_threshold_lines: 1000
+      shard_threshold_bytes: 4194304
+      shard_max_ast_nodes: 5000
+    run:
+      drain_cycles: 512
+      treg_bits: 7

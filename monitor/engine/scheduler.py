@@ -6,6 +6,7 @@ hand-off between the HTTP layer and the executor.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 import threading
@@ -19,6 +20,7 @@ from . import pipelines
 from .backend_runner import run_backend_task
 from .executor import run_task
 from .mt_runner import run_mt_task
+from .options import cpp_params_json, resolve
 from .runtime import config_for
 from .task import TaskSpec
 
@@ -91,9 +93,28 @@ class Scheduler:
             }
         self._persist(task, result)
 
+    def _apply_options(self, task: dict[str, Any], spec: TaskSpec) -> TaskSpec:
+        """Merge unified options into the task env before execution."""
+
+        try:
+            env = resolve(
+                self.settings,
+                spec.baseline,
+                knobs_options=(spec.params or {}).get("options") or {},
+                db_settings=self.repo.all_settings(),
+            )
+        except Exception:
+            return spec
+        env["PYC_CPP_PARAMS"] = cpp_params_json(env)
+        params = dict(spec.params or {})
+        params["env"] = {**env, **params.get("env", {})}
+        return dataclasses.replace(spec, params=params)
+
     def _execute(self, task: dict[str, Any]) -> dict[str, Any]:
         source = task.get("source") or {}
-        spec = TaskSpec(
+        spec = self._apply_options(
+            task,
+            TaskSpec(
             id=str(task["id"]),
             delivery_id=str(task["delivery_id"]),
             branch=str(task.get("branch") or ""),
@@ -104,6 +125,7 @@ class Scheduler:
             params=task.get("params") or {},
             local_path=source.get("local_path"),
             baseline=str(task.get("baseline") or ""),
+            ),
         )
         config = self._config(spec.baseline)
         runner = self.runners.get(spec.pipeline)

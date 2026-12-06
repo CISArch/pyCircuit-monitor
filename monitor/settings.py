@@ -53,6 +53,7 @@ class Settings:
     legacy_log_dir: Path | None = None
     legacy_state_db: Path | None = None
     baselines_file: Path | None = None
+    options_file: Path | None = None
     github_repo: str = "CISArch/pyCircuit"
     cxx: str = "g++"
     riscv_gcc: str = ""
@@ -103,6 +104,11 @@ class Settings:
                     if p.is_file()
                 ),
                 None,
+            ),
+            options_file=(
+                (root / "baselines" / "options.yaml")
+                if (root / "baselines" / "options.yaml").is_file()
+                else None
             ),
             github_repo=os.environ.get(
                 "MONITOR_GITHUB_REPO",

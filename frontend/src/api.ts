@@ -474,6 +474,42 @@ export async function saveEmitSettings(
   }
 }
 
+/** 统一优化选项（baselines/options.yaml）：单条选项的清单与各 baseline 生效值。 */
+export interface OptionInfo {
+  category: "generate" | "build" | "run";
+  name: string;
+  default: unknown;
+  /** 控制台显式保存的覆盖值；null/缺失 = 未覆盖 */
+  db?: unknown;
+  effective: Record<string, unknown>;
+}
+
+export interface SettingsOptionsPayload {
+  options: OptionInfo[];
+  db: Record<string, Record<string, unknown>>;
+}
+
+export const fetchSettingsOptions = () =>
+  getJson<SettingsOptionsPayload>("/api/v1/settings/options");
+
+/** PUT /api/v1/settings/options：body 即 db（category → name → value；null 删除覆盖）。 */
+export async function saveSettingsOptions(
+  db: SettingsOptionsPayload["db"],
+): Promise<{ status: number; body: any }> {
+  try {
+    const r = await fetch("/api/v1/settings/options", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(db),
+    });
+    let parsed: any = null;
+    try { parsed = await r.json(); } catch { /* 非 JSON 响应 */ }
+    return { status: r.status, body: parsed };
+  } catch (e) {
+    return { status: 0, body: { ok: false, error: String(e) } };
+  }
+}
+
 export interface SavePipelinesBody {
   expected_revision?: string;
   pipelines: { mt: MtConfig; backend: BackendConfig };

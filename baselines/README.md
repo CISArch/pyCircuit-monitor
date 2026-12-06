@@ -11,6 +11,11 @@
 
 - `baselines.yaml` —— **实际生效**的注册表（gitignore，按本机部署修改）。
 - `baselines.yaml.example` —— 入库模板；新机器上复制为 `baselines.yaml`。
+- `options.yaml` —— **统一优化选项**（入库）：生成 / 编译 / 运行三类，所有 baseline 共用；
+  `overrides:` 段表达 per-baseline 差异。覆盖顺序：
+  任务 knobs.options > SQLite `options` 设置（控制台可改）> 本文件 defaults > overrides。
+  monitor 在任务执行前翻译为 `PYC_OPT_*` 环境变量注入脚本（davinci 另生成
+  `PYC_CPP_PARAMS` JSON，`build_pycircuit_module` 零改动消费）。
 
 字段说明见模板内注释。后端启动时把它同步进 SQLite `baselines` 表
 （`monitor/store/registry_sync.py`），容器内挂载点为
@@ -34,9 +39,12 @@ make clean                    # 清掉 work/
 
 ```bash
 PYCIRCUIT=../../pyCircuit-bits-fastpath make rocket-dhrystone
-PYCC=/path/to/pycc make rocket-dhrystone
-RISCV_GCC=/path/to/riscv64-unknown-elf-gcc make rocket-dhrystone
+make rocket-dhrystone LOGIC_DEPTH=2048        # 覆盖生成逻辑深度
+make rocket-bench CORE=ibex_small BENCH=mm CXX_OPT=-O2
 ```
+
+Makefile 把这些变量导出为同一组 `PYC_OPT_*` 环境变量，与网页/飞书提测的
+选项覆盖走同一条生效路径。
 
 默认值自动探测：`PYCIRCUIT` 依次找工作区下 `pyCircuit-bits-fastpath` /
 `pyCircuit-dev` / `pyCircuit`（取第一个存在者）；`RISCV_GCC` 找容器路径

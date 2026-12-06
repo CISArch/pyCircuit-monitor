@@ -15,6 +15,7 @@ from ..engine.config import (
     CPP_PARAMS_SETTING,
     normalize_cpp_params,
 )
+from ..engine import options
 from ..store.repo import Repo
 from .tasks import default_baseline, error
 
@@ -210,6 +211,87 @@ def get_refs(request: Request) -> dict[str, Any]:
         for row in repo.list_refs()
     ]
     return {"available": True, "branches": branches}
+
+
+def _options_db(repo: Repo) -> dict[str, Any]:
+    raw = repo.get_setting("options")
+    return json.loads(raw) if raw else {}
+
+
+def _option_effective(
+    spec: dict[str, Any], db: dict[str, Any], baseline: str, category: str, name: str
+) -> Any:
+    override = ((spec.get("overrides") or {}).get(baseline) or {}).get(category, {})
+    return (db.get(category) or {}).get(
+        name,
+        override.get(name, (spec.get("defaults", {}).get(category, {}) or {}).get(name)),
+    )
+
+
+@router.get("/settings/options")
+def get_options_settings(request: Request) -> dict[str, Any]:
+    """Flattened option list with per-baseline effective values for the UI."""
+
+    settings = request.app.state.settings
+    repo: Repo = request.app.state.repo
+    spec = options.load(settings)
+    db = _options_db(repo)
+    baselines = [b["id"] for b in repo.list_baselines()] or ["davinci", "rocket"]
+    listing: list[dict[str, Any]] = []
+    for category in options._CATEGORIES:
+        defaults_cat = spec.get("defaults", {}).get(category, {}) or {}
+        names: set[str] = set(defaults_cat)
+        names.update((db.get(category) or {}).keys())
+        for baseline in baselines:
+            names.update(
+                ((spec.get("overrides") or {}).get(baseline) or {})
+                .get(category, {})
+                .keys()
+            )
+        for name in sorted(names):
+            listing.append(
+                {
+                    "category": category,
+                    "name": name,
+                    "default": defaults_cat.get(name),
+                    "db": (db.get(category) or {}).get(name),
+                    "effective": {
+                        baseline: _option_effective(
+                            spec, db, baseline, category, name
+                        )
+                        for baseline in baselines
+                    },
+                }
+            )
+    return {"options": listing, "db": db}
+
+
+@router.put("/settings/options")
+async def put_options_settings(request: Request) -> Any:
+    repo: Repo = request.app.state.repo
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeDecodeError):
+        return error(400, "bad_request", "invalid JSON body")
+    if not isinstance(body, dict):
+        return error(400, "bad_request", "body must be a JSON object")
+    cleaned: dict[str, Any] = {}
+    for category, values in body.items():
+        if category not in ("generate", "build", "run"):
+            return error(400, "bad_category", "unknown category: " + str(category))
+        if not isinstance(values, dict):
+            return error(400, "bad_request", category + " must be an object")
+        cleaned[category] = {str(k): v for k, v in values.items() if v is not None}
+    repo.set_setting("options", json.dumps(cleaned, sort_keys=True))
+    settings = request.app.state.settings
+    spec = options.load(settings)
+    raw = repo.get_setting("options")
+    return {
+        "ok": True,
+        "db": json.loads(raw) if raw else {},
+        "defaults": spec.get("defaults") or {},
+        "overrides": spec.get("overrides") or {},
+    }
 
 
 @router.get("/baselines")

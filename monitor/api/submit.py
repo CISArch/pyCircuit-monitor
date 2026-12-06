@@ -62,6 +62,9 @@ def _params(raw: Any) -> dict[str, Any]:
         env = raw.get("env")
         if isinstance(env, dict) and env:
             payload["env"] = {str(k): str(v) for k, v in env.items()}
+        options = raw.get("options")
+        if isinstance(options, dict) and options:
+            payload["options"] = options
         return payload
     raise ParamError("params must be a string or an object")
 

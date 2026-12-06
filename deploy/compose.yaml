@@ -34,6 +34,7 @@ services:
       - ${MONITOR_STATE_DIR:-/home/lidongzhe/.local/state/auto-perf/monitor}:/data
       - ${WORKSPACE_DIR:-/home/lidongzhe/pycircuit-workspace}/auto_perf_logs:/workspace/auto_perf_logs
       - ../baselines/baselines.yaml:/app/baselines/baselines.yaml:ro
+      - ../baselines/options.yaml:/app/baselines/options.yaml:ro
       - ../baselines/pyCircuitBaseline:/app/baselines/pyCircuitBaseline:ro
       - ../baselines/DavinciBaseLine:/app/baselines/davinci:ro
       - /home/lidongzhe/.cache/auto-perf/ccache:/home/ubuntu/.cache/auto-perf/ccache

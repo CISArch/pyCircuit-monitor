@@ -16,6 +16,11 @@ ROCKET_DIR ?= pyCircuitBaseline
 DAVINCI_DIR ?= DavinciBaseLine
 WORK ?= work
 JOBS ?= $(shell nproc 2>/dev/null || echo 8)
+LOGIC_DEPTH ?= 4096
+CXX_OPT ?= -O3
+VERILATOR_OPT ?= -O3
+DHRY_RUNS ?= 1000
+MAX_CYCLES ?= 100000000
 CXX ?= g++
 DHRY_RUNS ?= 1000
 CORE ?= ibex_small
@@ -35,6 +40,14 @@ RISCV_GCC ?= $(firstword $(_RISCV))
 TRACE ?= $(firstword $(wildcard $(BASE)/$(DAVINCI_DIR)/model/tests/fixtures/traces/*.pto.trace))
 
 .PHONY: help list check stage-rocket rocket-dhrystone rocket-bench davinci-align clean
+
+# 统一优化选项：与 baselines/options.yaml 同一套语义，经 PYC_OPT_* 传入脚本
+export PYC_OPT_LOGIC_DEPTH ?= $(LOGIC_DEPTH)
+export PYC_OPT_CXX_OPT ?= $(CXX_OPT)
+export PYC_OPT_VERILATOR_OPT ?= $(VERILATOR_OPT)
+export PYC_OPT_BUILD_JOBS ?= $(JOBS)
+export PYC_OPT_RUN_DHRY_RUNS ?= $(DHRY_RUNS)
+export PYC_OPT_RUN_MAX_CYCLES ?= $(MAX_CYCLES)
 
 help:
 	@sed -n '2,10p' $(lastword $(MAKEFILE_LIST)) | sed 's/^# \?//'
