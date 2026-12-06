@@ -106,9 +106,7 @@ class Scheduler:
         except Exception:
             return spec
         env["PYC_CPP_PARAMS"] = cpp_params_json(env)
-        params = dict(spec.params or {})
-        params["env"] = {**env, **params.get("env", {})}
-        return dataclasses.replace(spec, params=params)
+        return dataclasses.replace(spec, options_env=env)
 
     def _execute(self, task: dict[str, Any]) -> dict[str, Any]:
         source = task.get("source") or {}

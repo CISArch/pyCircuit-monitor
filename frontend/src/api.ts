@@ -54,6 +54,8 @@ export function taskBranch(name: string): string | null {
 
 /** 手动参数（提测时携带的 pycc 旗标 + 运行 env；无参数任务为 null）。 */
 export interface TaskParams {
+  /** 统一优化选项覆盖（键 = options.yaml 里的类别/选项名） */
+  options?: TaskOptionsOverride;
   pycc_args?: string[];
   env?: Record<string, string>;
   /** 队列行携带的 baseline（result.json 的 params 不含该键） */
@@ -61,11 +63,23 @@ export interface TaskParams {
 }
 
 /** 与机器人 commands.params_label 同格式：旗标在前，env 按 key 排序在后。 */
+/** 派生键：由统一选项解析而来，详情里不再重复展示。 */
+const DERIVED_ENV_PREFIXES = ["PYC_OPT_", "PYC_CPP_PARAMS"];
+
+function isDerivedEnv(key: string): boolean {
+  return DERIVED_ENV_PREFIXES.some((p) => key.startsWith(p));
+}
+
 export function paramsLabel(p?: TaskParams | null): string {
   if (!p) return "";
   const parts = [...(p.pycc_args ?? [])];
+  for (const [cat, values] of Object.entries(p.options ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [k, v] of Object.entries(values ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+      parts.push(`${cat}.${k}=${v}`);
+    }
+  }
   for (const [k, v] of Object.entries(p.env ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-    parts.push(`${k}=${v}`);
+    if (!isDerivedEnv(k)) parts.push(`${k}=${v}`);
   }
   return parts.join(" ");
 }
@@ -433,6 +447,13 @@ export async function fetchRefs(): Promise<RefRow[]> {
 export const fetchPipelines = () => getJson<PipelinesPayload>("/api/v1/pipelines");
 
 /** C++ 生成参数（私有 baseline 生成代码时透传给 pycc 的旗标）。 */
+/** 统一优化选项覆盖（generate/build/run），来自提测 knobs 或控制台设置。 */
+export interface TaskOptionsOverride {
+  generate?: Record<string, unknown>;
+  build?: Record<string, unknown>;
+  run?: Record<string, unknown>;
+}
+
 export interface CppParams {
   hierarchy: "flatten" | "hierarchical";
   noinline: boolean;

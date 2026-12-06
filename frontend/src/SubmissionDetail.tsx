@@ -3,8 +3,8 @@ import type { ColumnsType } from "antd/es/table";
 import PVChart, { type SparkPoint } from "./PVChart";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  fetchTask, fetchLogPage, fmtDur, fmtNum, paramsLabel, taskBaseline,
-  type BackendInfo, type LogPage, type MtInfo, type MtRow, type ResultRow, type TaskDetail, type TaskResult, type TaskSummary,
+  fetchTask, fetchLogPage, fmtDur, fmtNum, taskBaseline,
+  type BackendInfo, type LogPage, type MtInfo, type MtRow, type ResultRow, type TaskDetail, type TaskParams, type TaskResult, type TaskSummary,
 } from "./api";
 import type { DisplayStatus, Pipeline } from "./api";
 import type { Submission } from "./submission";
@@ -353,6 +353,22 @@ function BackendSection({ info, result }: { info?: BackendInfo; result: TaskResu
   );
 }
 
+/** 参数摘要：options 覆盖 + pycc_args + 非派生 env；派生的 PYC_OPT_ 与 PYC_CPP_PARAMS 不重复展示。 */
+function paramsChips(p?: TaskParams | null): string[] {
+  if (!p) return [];
+  const chips: string[] = [];
+  for (const [cat, values] of Object.entries(p.options ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [k, v] of Object.entries(values ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+      chips.push(cat + "." + k + "=" + String(v));
+    }
+  }
+  for (const arg of p.pycc_args ?? []) chips.push(String(arg));
+  for (const [k, v] of Object.entries(p.env ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!k.startsWith("PYC_OPT_") && k !== "PYC_CPP_PARAMS") chips.push(k + "=" + v);
+  }
+  return chips;
+}
+
 function LineDetail({
   name,
   pipeline,
@@ -441,9 +457,11 @@ function LineDetail({
               { key: "matrix", label: "矩阵", children: fmtDur(detail.result.matrix_seconds) },
               { key: "total", label: "总时长", children: fmtDur(detail.result.total_seconds) },
               { key: "area", label: "面积 top", children: detail.result.area_top ?? "—" },
-              ...(paramsLabel(detail.result.params) ? [{
+              ...(paramsChips(detail.result.params).length > 0 ? [{
                 key: "params", label: "参数",
-                children: <Tooltip title={paramsLabel(detail.result.params)}><Typography.Text code style={{ fontSize: 12 }}>{paramsLabel(detail.result.params)}</Typography.Text></Tooltip>,
+                children: <Space size={4} wrap>{paramsChips(detail.result.params).map((chip) => (
+                  <Tag key={chip} variant="outlined" style={{ fontSize: 11.5, marginInlineEnd: 0 }}>{chip}</Tag>
+                ))}</Space>,
               }] : []),
             ]}
           />

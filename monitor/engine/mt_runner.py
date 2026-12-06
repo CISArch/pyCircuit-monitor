@@ -221,6 +221,7 @@ def run_mt_task(
     task = prepared.task
     build_jobs = config.pipeline_build_jobs_for(3)
     env = _base_env(config, prepared, build_jobs)
+    env.update(task.options_env or {})
     matrix_started = time.monotonic()
     try:
         if not _supports_parallel_instances(artifacts, prepared, env):

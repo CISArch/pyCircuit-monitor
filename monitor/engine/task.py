@@ -6,7 +6,7 @@ a TaskSpec from whatever record they keep.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import pipelines
@@ -26,3 +26,5 @@ class TaskSpec:
     params: dict[str, Any] | None = None
     local_path: str | None = None
     baseline: str = "davinci"
+    # Resolved PYC_OPT_* environment injected by the scheduler.
+    options_env: dict[str, str] = field(default_factory=dict)

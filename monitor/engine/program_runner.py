@@ -243,6 +243,7 @@ def _apply_task_params(env: dict[str, str], task: TaskSpec) -> None:
     extra_args = task.params.get("pycc_args") or []
     if extra_args:
         env["PYC_EXTRA_CPP_ARGS"] = " ".join(str(arg) for arg in extra_args)
+    env.update(task.options_env or {})
 
 
 def _snapshot_cpp(

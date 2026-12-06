@@ -385,6 +385,7 @@ def run_task(task: TaskSpec, config: Config) -> dict[str, Any]:
             # Manual Feishu parameters: runtime env vars apply to the whole
             # matrix run; pycc flags go to the C++ generation only.
             env.update(task.params.get("env") or {})
+            env.update(task.options_env or {})
             extra_args = task.params.get("pycc_args") or []
             if extra_args:
                 env["PYC_EXTRA_CPP_ARGS"] = " ".join(extra_args)
