@@ -166,14 +166,17 @@ export default function Dashboard(props: {
 
   const columns: ColumnsType<Submission> = [
     {
-      title: "提测", width: 210, ellipsis: true,
+      title: "分支", width: 180, ellipsis: true,
       render: (_: unknown, s: Submission) => (
-        <Space direction="vertical" size={0}>
+        <Tooltip title={s.label && s.label !== s.branch ? s.label : undefined}>
           <Typography.Text strong style={{ fontSize: 12.5 }}>{s.branch ?? s.label ?? s.key}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-            {(s.label && s.label !== s.branch ? s.label + " · " : "") + (s.sha ?? "").slice(0, 8)}
-          </Typography.Text>
-        </Space>
+        </Tooltip>
+      ),
+    },
+    {
+      title: "commit id", width: 100,
+      render: (_: unknown, s: Submission) => (
+        <Typography.Text code style={{ fontSize: 12 }}>{(s.sha ?? "").slice(0, 8) || "—"}</Typography.Text>
       ),
     },
     { title: "状态", dataIndex: "status", width: 96, render: (st: DisplayStatus) => <StatusTag s={st} /> },
