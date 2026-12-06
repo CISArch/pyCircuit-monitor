@@ -9,7 +9,7 @@ import {
 import type { DisplayStatus, Pipeline } from "./api";
 import type { Submission } from "./submission";
 
-const STATUS_META: Record<DisplayStatus, { label: string; color: string }> = {
+export const STATUS_META: Record<DisplayStatus, { label: string; color: string }> = {
   pass: { label: "PASS", color: "success" },
   partial: { label: "PARTIAL", color: "warning" },
   fail: { label: "FAIL", color: "error" },
@@ -19,18 +19,18 @@ const STATUS_META: Record<DisplayStatus, { label: string; color: string }> = {
   interrupted: { label: "已中断", color: "default" },
 };
 
-const PIPELINE_META: Record<Pipeline, { label: string; color: string; desc: string }> = {
+export const PIPELINE_META: Record<Pipeline, { label: string; color: string; desc: string }> = {
   perf: { label: "性能", color: "blue", desc: "性能主线：双后端吞吐矩阵" },
   mt: { label: "多线程", color: "cyan", desc: "多线程：不同实例池宽档的 cycle/s scaling" },
   backend: { label: "后端", color: "geekblue", desc: "后端综合：Yosys 资源 + Vivado PPA" },
 };
 
-const StatusTag = ({ s }: { s: DisplayStatus }) => {
+export const StatusTag = ({ s }: { s: DisplayStatus }) => {
   const m = STATUS_META[s] ?? STATUS_META.interrupted;
   return <Tag color={m.color} variant="outlined" style={{ marginInlineEnd: 0 }}>{m.label}</Tag>;
 };
 
-const PipelineTag = ({ p }: { p?: Pipeline | null }) => {
+export const PipelineTag = ({ p }: { p?: Pipeline | null }) => {
   if (!p) return <Tag variant="outlined" style={{ marginInlineEnd: 0 }}>—</Tag>;
   const m = PIPELINE_META[p] ?? PIPELINE_META.perf;
   return <Tag color={m.color} variant="outlined" style={{ marginInlineEnd: 0 }}>{m.label}</Tag>;
@@ -379,8 +379,8 @@ function LineDetail({
   name: string;
   pipeline: Pipeline;
   tasks: TaskSummary[];
-  onOpenGraph: (task?: string) => void;
-  onOpenCppDiff: (task: string) => void;
+  onOpenGraph?: (task?: string) => void;
+  onOpenCppDiff?: (task: string) => void;
 }) {
   const { token } = { token: { colorPrimary: "#1668dc", colorTextSecondary: "#8c8c8c", colorBorderSecondary: "#d9d9d9" } };
   const [detail, setDetail] = useState<TaskDetail | null>(null);
@@ -515,7 +515,7 @@ function LineDetail({
         </Space>
         <Space size={8}>
           {detail && (detail.fileCount ?? 0) > 0 && (
-            <Button size="small" onClick={() => onOpenGraph(name)}>
+            <Button size="small" onClick={() => onOpenGraph?.(name)}>
               在 IR 图谱中查看 {detail.fileCount} 个 pass dump →
             </Button>
           )}
@@ -554,9 +554,9 @@ function LineDetail({
 export default function SubmissionDetail(props: {
   submission: Submission;
   tasks: TaskSummary[];
-  onOpenGraph: (task?: string) => void;
-  onOpenCppDiff: (task: string) => void;
-  onClose: () => void;
+  onOpenGraph?: (task?: string) => void;
+  onOpenCppDiff?: (task: string) => void;
+  onClose?: () => void;
 }) {
   const { submission, tasks, onOpenGraph, onOpenCppDiff, onClose } = props;
   const first = submission.lines[0];
@@ -589,7 +589,7 @@ export default function SubmissionDetail(props: {
           {onOpenCppDiff && activeLine && (
             <Button size="small" onClick={() => onOpenCppDiff(activeLine.task.name)}>C++ 对比 →</Button>
           )}
-          <Button size="small" onClick={onClose}>关闭</Button>
+          <Button size="small" onClick={() => onClose?.()}>关闭</Button>
         </Space>
       }
     >

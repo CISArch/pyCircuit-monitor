@@ -119,6 +119,10 @@ export interface TaskSummary {
   bestThreads?: number | null;
   /** backend：Vivado LUT 利用数（无则列表显示「工具不可用」） */
   vivadoLut?: number | null;
+  /** backend：Yosys 综合总 cells */
+  cells?: number | null;
+  /** 提测分组键（同一次提测的三条分线共享；delivery 去分线后缀） */
+  group?: string;
   /** 提测时携带的手动参数（pycc 旗标 + env） */
   params?: TaskParams | null;
   /** 合成行：仍在机器人队列里、尚无 task 目录 */
@@ -305,6 +309,8 @@ export interface QueueRow {
   pipeline?: Pipeline | null;
   /** 状态库有 baseline 列时才有；旧库缺省 */
   baseline?: string | null;
+  /** 提测分组键 */
+  group?: string;
   /** 手动参数（状态库有 task_params 表时才有；旧库缺省） */
   params?: TaskParams | null;
 }
