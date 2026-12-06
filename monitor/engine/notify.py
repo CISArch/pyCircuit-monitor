@@ -9,6 +9,9 @@ from ..integrations import feishu
 from ..settings import Settings
 from ..store.repo import Repo
 
+# 仅这两类来源发飞书卡片：轮询自动提测与 @机器人 手动提测。
+_NOTIFY_KINDS = {"auto", "feishu"}
+
 
 def card_for(result: dict[str, Any]) -> dict[str, Any]:
     pipeline = str(result.get("pipeline") or "perf")
@@ -28,7 +31,7 @@ def notify_finished(
     """Send one card for a finished task; returns '' when nothing was sent."""
 
     source = task.get("source") or {}
-    if source.get("callback_url") or source.get("kind") == "local":
+    if source.get("kind") not in _NOTIFY_KINDS:
         return ""
     chat_id = settings.feishu_chat_id or (repo.get_setting("feishu_chat_id") or "")
     app_id = settings.feishu_app_id

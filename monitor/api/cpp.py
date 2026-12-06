@@ -46,9 +46,13 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": message, "code": code}, status_code=status)
 
 
-def _task_dir(settings: Settings, task: str) -> Path:
+def _task_dir(settings: Settings, repo: Repo, task: str) -> Path:
     root = settings.tasks_dir
-    target = (root / task).resolve()
+    record = repo.get_task(task)
+    name = str((record or {}).get("task_dir") or task)
+    if name != Path(name).name or Path(name).is_absolute():
+        raise _Escape
+    target = (root / name).resolve()
     if target == root or root not in target.parents:
         raise _Escape
     return target
@@ -292,7 +296,7 @@ def cpp_files(request: Request, task: str = "") -> Any:
     if not task:
         return _error(404, "unknown_task", "unknown task")
     try:
-        directory = _task_dir(settings, task)
+        directory = _task_dir(settings, repo, task)
     except _Escape:
         return _error(403, "forbidden", "path escapes task root")
     if not _task_exists(repo, task, directory):
@@ -326,8 +330,8 @@ def cpp_diff(
     if not base or not target:
         return _error(404, "unknown_task", "unknown task")
     try:
-        base_dir = _task_dir(settings, base)
-        target_dir = _task_dir(settings, target)
+        base_dir = _task_dir(settings, repo, base)
+        target_dir = _task_dir(settings, repo, target)
     except _Escape:
         return _error(403, "forbidden", "path escapes task root")
     if not _task_exists(repo, base, base_dir) or not _task_exists(repo, target, target_dir):
@@ -433,8 +437,8 @@ def cpp_stats(
     if not base or not target:
         return _error(404, "unknown_task", "unknown task")
     try:
-        base_dir = _task_dir(settings, base)
-        target_dir = _task_dir(settings, target)
+        base_dir = _task_dir(settings, repo, base)
+        target_dir = _task_dir(settings, repo, target)
     except _Escape:
         return _error(403, "forbidden", "path escapes task root")
     if not _task_exists(repo, base, base_dir) or not _task_exists(repo, target, target_dir):

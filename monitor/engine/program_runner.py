@@ -297,12 +297,6 @@ def _dump_pass_ir(
         )
 
 
-def _task_dump_override(task: TaskSpec) -> bool:
-    env = (task.params or {}).get("env") or {}
-    value = str(env.get("PYC_DUMP_PASS_IR", "")).strip().lower()
-    return value in {"1", "true", "yes", "on"}
-
-
 def run_program_task(task: TaskSpec, config: Config) -> dict[str, Any]:
     """Run every declared case of a program baseline on both backends."""
 
@@ -400,9 +394,8 @@ def run_program_task(task: TaskSpec, config: Config) -> dict[str, Any]:
                 break
         matrix_seconds = round(time.monotonic() - matrix_started, 1)
         _snapshot_cpp(artifacts, config, stage)
-        if config.dump_pass_ir or _task_dump_override(task):
-            _dump_pass_ir(artifacts, config, prepared, stage, root)
-            _collect_pass_ir(artifacts, root)
+        _dump_pass_ir(artifacts, config, prepared, stage, root)
+        _collect_pass_ir(artifacts, root)
         combined = "\n".join(outputs)
         failed = [
             row

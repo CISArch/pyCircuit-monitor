@@ -58,7 +58,6 @@ class Settings:
     cxx: str = "g++"
     riscv_gcc: str = ""
     scheduler_enabled: bool = False
-    dump_pass_ir: bool = False
     upload_dir: Path | None = None
     upload_max_mb: int = 512
     upload_ttl_hours: int = 24
@@ -117,8 +116,6 @@ class Settings:
             cxx=os.environ.get("MONITOR_CXX", "g++").strip() or "g++",
             riscv_gcc=os.environ.get("MONITOR_RISCV_GCC", "").strip(),
             scheduler_enabled=os.environ.get("MONITOR_SCHEDULER", "0").strip()
-            in {"1", "true", "yes", "on"},
-            dump_pass_ir=os.environ.get("MONITOR_DUMP_PASS_IR", "0").strip()
             in {"1", "true", "yes", "on"},
             upload_dir=uploads,
             upload_max_mb=_int("MONITOR_UPLOAD_MAX_MB", 512),

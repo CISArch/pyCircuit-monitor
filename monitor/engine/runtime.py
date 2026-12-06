@@ -18,7 +18,6 @@ def ensure_engine_env(settings: Settings) -> None:
     os.environ["AUTO_PERF_LOG_RETENTION_DAYS"] = str(settings.log_retention_days)
     os.environ["AUTO_PERF_LOG_MAX_GB"] = str(int(settings.log_max_gb))
     os.environ["AUTO_PERF_CXX"] = settings.cxx
-    os.environ["AUTO_PERF_DUMP_PASS_IR"] = "1" if settings.dump_pass_ir else "0"
     if settings.baselines_file is not None:
         os.environ["AUTO_PERF_BASELINES"] = str(settings.baselines_file)
     if settings.riscv_gcc:

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..settings import Settings
+from ..store.repo import Repo
 
 router = APIRouter()
 
@@ -28,9 +29,13 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": message, "code": code}, status_code=status)
 
 
-def _task_dir(settings: Settings, task: str) -> Path:
+def _task_dir(settings: Settings, repo: Repo, task: str) -> Path:
     root = settings.tasks_dir
-    target = (root / task).resolve()
+    record = repo.get_task(task)
+    name = str((record or {}).get("task_dir") or task)
+    if name != Path(name).name or Path(name).is_absolute():
+        raise _Escape
+    target = (root / name).resolve()
     if target == root or root not in target.parents:
         raise _Escape
     return target
@@ -91,10 +96,11 @@ def _stream_body(path: Path, rel: str):
 
 def _resolve(request: Request, task: str, rel: str) -> tuple[Path, Path] | JSONResponse:
     settings: Settings = request.app.state.settings
+    repo: Repo = request.app.state.repo
     if not task:
         return _error(404, "unknown_task", "unknown task")
     try:
-        base = _task_dir(settings, task)
+        base = _task_dir(settings, repo, task)
         full = _file_path(base, rel)
     except _Escape:
         return _error(403, "forbidden", "path escapes task root")
@@ -104,10 +110,11 @@ def _resolve(request: Request, task: str, rel: str) -> tuple[Path, Path] | JSONR
 @router.get("/ir/files")
 def ir_files(request: Request, task: str = "") -> object:
     settings: Settings = request.app.state.settings
+    repo: Repo = request.app.state.repo
     if not task:
         return _error(404, "unknown_task", "unknown task")
     try:
-        directory = _task_dir(settings, task)
+        directory = _task_dir(settings, repo, task)
     except _Escape:
         return _error(403, "forbidden", "path escapes task root")
     if not directory.is_dir():
