@@ -48,3 +48,6 @@ data/
 # frontend 独立工程（frontend/package.json）
 frontend/dist/
 frontend/node_modules/
+
+# 本机部署环境（飞书凭据等，不入库）
+deploy/monitor.env

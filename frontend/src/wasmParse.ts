@@ -1,4 +1,4 @@
-// Client-side .mlir parsing (TS port of scripts/export_ir.py) so a dropped
+// Client-side .mlir parsing (TS port of the legacy Python exporter) so a dropped
 // .mlir file can be visualized without a server round-trip.
 import type { IRDoc, IRFunction, IRNode, IREdge } from "./ir";
 

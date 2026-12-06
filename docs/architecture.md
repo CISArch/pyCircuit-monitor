@@ -49,6 +49,8 @@ P1 期间 /api/autoperf/* 与 8790 保留，前端切到 /api/v1 后再删。
   66 测试通过，并在 auto-perf-v2 镜像里真实跑通 rocket 六 case（全 MATCH，compile 20s / matrix 65s）。
 - P2（已上线，2026-12-05）：执行镜像 = `auto-perf-v2:latest` + `monitor/` + `frontend/dist`；宿主 :4173 由新服务提供，
   Scheduler、分支 Watcher、飞书卡片（`engine/notify.py`）与 @机器人命令（`integrations/repo_store.py` 适配 Repo）均已接线；
-  提测支持分支/SHA 与打包上传（`api/uploads.py` → `data/uploads/<id>/tree`，任务按 local 源复制后重建 pycc）；
-  旧 :4173 与 :8790 容器已停止但保留（可回滚）。area 后台池未接（原生产 area 亦为关闭）；提测仅支持分支名/SHA。
+  提测支持分支/SHA 与打包上传（`api/uploads.py` → `data/uploads/<id>/tree`，任务按 local 源复制后重建 pycc）。
+- 简化（2026-12-06）：`baselines/` 收纳两棵数据树 + 注册表 + Makefile 统一入口（容器只读挂载）；本地路径提测移除；
+  旧栈删除——`auto_perf/`、`server/`、`docker/`、根 `scripts/`、`dist/` 与旧 compose，编排收敛为
+  `deploy/compose.yaml` + `deploy/Dockerfile`（运行环境 `deploy/monitor.env`，不入库）。area 后台池未接（原生产亦关闭）。
 - P3：baseline harness 契约（可选）。

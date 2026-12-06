@@ -718,7 +718,7 @@ export default function GraphView(props: { baseline: string }) {
               <Space orientation="vertical" size={6}>
                 <Typography.Text>加载失败：{error}</Typography.Text>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  先运行 python scripts/export_ir.py &lt;mlir目录&gt; -o graph.json，或拖拽 .mlir / .json 文件到页面。
+                  拖拽 .mlir / .json 文件到页面即可离线解析；或提交带 pass IR dump 的任务后在此查看。
                 </Typography.Text>
               </Space>
             }

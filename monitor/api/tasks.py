@@ -230,7 +230,7 @@ def _read_tail(path: Path, limit: int) -> str:
 
 
 def summarize(task: dict[str, Any], settings: Settings) -> dict[str, Any]:
-    """List-view summary; metric algorithms follow server/api.ts summarizeResult."""
+    """List-view summary; metric algorithms follow the legacy Node middleware."""
 
     result = result_of(task)
     rows = rows_of(result)

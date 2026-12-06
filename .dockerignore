@@ -1,12 +1,10 @@
-node_modules
-frontend/node_modules
+.git
 .venv
 data
-.git
-auto_perf
+baselines
 dist
 *.log
 __pycache__
 .pytest_cache
-baselines
-
+node_modules
+frontend/node_modules

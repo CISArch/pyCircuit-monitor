@@ -1,21 +1,41 @@
 services:
-  pycircuit-monitor:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-    image: pycircuit-monitor:latest
-    container_name: pycircuit-monitor
+  monitor:
+    image: pycircuit-monitor:exec
+    container_name: pycircuit-monitor-v2
     restart: unless-stopped
+    env_file:
+      - monitor.env
     ports:
-      - "8000:8000"
-    volumes:
-      # 历史任务目录（只读挂载，作为 tasks_dir 供读接口访问）
-      - ../../auto_perf_logs:/data/legacy:ro
-      # 后端状态库与工作目录（相对 compose 文件在 deploy/ 下）
-      - ../data:/data
+      - "4173:8000"
     environment:
       MONITOR_DATA_DIR: /data
-      MONITOR_TASKS_DIR: /data/legacy
+      MONITOR_TASKS_DIR: /workspace/auto_perf_logs
       MONITOR_FRONTEND_DIST: /app/frontend/dist
-      # 执行链路需要完整工具链镜像；P1 镜像只提供只读看板，故默认关闭调度。
-      MONITOR_SCHEDULER: "0"
+      MONITOR_SCHEDULER: "1"
+      MONITOR_FEISHU_DRY_RUN: "0"
+      MONITOR_FEISHU_BOT: "1"
+      MONITOR_POLLER: "1"
+      MONITOR_AUTO_BASELINES: rocket
+      MONITOR_CXX: g++
+      MONITOR_RISCV_GCC: /opt/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc
+      MONITOR_LOG_RETENTION_DAYS: "7"
+      MONITOR_LOG_MAX_GB: "100"
+      CCACHE_DIR: /home/ubuntu/.cache/auto-perf/ccache
+      CCACHE_MAXSIZE: 30G
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      HTTP_PROXY: http://192.168.0.100:17897
+      HTTPS_PROXY: http://192.168.0.100:17897
+      http_proxy: http://192.168.0.100:17897
+      https_proxy: http://192.168.0.100:17897
+      NO_PROXY: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+    volumes:
+      - ${MONITOR_STATE_DIR:-/home/lidongzhe/.local/state/auto-perf/monitor}:/data
+      - ${WORKSPACE_DIR:-/home/lidongzhe/pycircuit-workspace}/auto_perf_logs:/workspace/auto_perf_logs
+      - ../baselines/baselines.yaml:/app/baselines/baselines.yaml:ro
+      - ../baselines/pyCircuitBaseline:/app/baselines/pyCircuitBaseline:ro
+      - ../baselines/DavinciBaseLine:/app/baselines/davinci:ro
+      - /home/lidongzhe/.cache/auto-perf/ccache:/home/ubuntu/.cache/auto-perf/ccache
+      - /home/lidongzhe/Xilinx:/opt/Xilinx:ro
+      - /home/lidongzhe/.Xilinx/licenses:/home/ubuntu/.Xilinx/licenses:ro
