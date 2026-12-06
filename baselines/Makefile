@@ -40,6 +40,7 @@ RISCV_GCC ?= $(firstword $(_RISCV))
 TRACE ?= $(firstword $(wildcard $(BASE)/$(DAVINCI_DIR)/model/tests/fixtures/traces/*.pto.trace))
 
 .PHONY: help list check stage-rocket rocket-dhrystone rocket-bench davinci-align clean
+.PHONY: submodules submodules-update submodules-push parent-bump
 
 # 统一优化选项：与 baselines/options.yaml 同一套语义，经 PYC_OPT_* 传入脚本
 export PYC_OPT_LOGIC_DEPTH ?= $(LOGIC_DEPTH)
@@ -88,5 +89,21 @@ davinci-align:
 
 clean:
 	rm -rf "$(BASE)/$(WORK)"
+
+# ---- submodule 工作流：子模块先推，父仓 bump 跟随（勿只推其一） ----
+submodules:
+	git -C "$(BASE)" submodule status | cat
+
+submodules-update:
+	git -C "$(BASE)" submodule update --remote --recursive
+
+submodules-push:
+	cd "$(BASE)/$(ROCKET_DIR)" && git push origin HEAD
+	cd "$(BASE)/$(DAVINCI_DIR)" && git push origin HEAD
+
+parent-bump:
+	git -C "$(BASE)/.." add baselines
+	git -C "$(BASE)/.." commit -m "chore(baselines): bump submodules" || echo "parent: nothing to bump"
+	git -C "$(BASE)/.." push origin HEAD
 
 # 工作副本与产物统一落在 baselines/work/（已 gitignore）。

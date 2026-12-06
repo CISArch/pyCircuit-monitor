@@ -1,0 +1,8 @@
+[submodule "baselines/pyCircuitBaseline"]
+	path = baselines/pyCircuitBaseline
+	url = https://github.com/CISArch/pyCircuitBaseline.git
+	branch = ldz/feat/rv32-benchmarks
+[submodule "baselines/DavinciBaseLine"]
+	path = baselines/DavinciBaseLine
+	url = git@github.com:CISArch/DavinciBaseLine.git
+	branch = ldz/feat/auto-perf-pipelines

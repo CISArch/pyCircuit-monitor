@@ -29,8 +29,6 @@ scripts/__pycache__
 graph.json
 
 # Phase 1: local baseline checkouts (Phase 2: git submodules)
-baselines/pyCircuitBaseline/
-baselines/DavinciBaseLine/
 baselines/baselines.yaml
 baselines/work/
 # runner 本机运行数据（模板见 .env.example / baselines.yaml.example）

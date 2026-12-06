@@ -54,6 +54,30 @@ Makefile 把这些变量导出为同一组 `PYC_OPT_*` 环境变量，与网页/
 可执行切片复制到 `work/rocket/`，再在副本里跑（脚本以自身位置推导仓库根，
 且需要写 `.pycircuit_out`，不能在只读数据树上直接跑）。
 
+## 子模块工作流（重要）
+
+两棵数据树是本仓库的 **git submodule**：
+
+- `pyCircuitBaseline` → `CISArch/pyCircuitBaseline`（分支 `ldz/feat/rv32-benchmarks`）
+- `DavinciBaseLine` → `CISArch/DavinciBaseLine`（私有，分支 `ldz/feat/auto-perf-pipelines`；自带嵌套子模块 `toolchains/*`）
+
+**铁律：子模块先推，父仓 bump 跟随，两边都要推。**
+
+```bash
+# 1) 在子模块里正常提交并推送
+cd baselines/pyCircuitBaseline && git push origin HEAD
+
+# 2) 回到 baselines/ 登记新 SHA 并推送父仓
+make parent-bump
+
+# 拉取他人更新（本地 tip 前进后同样 make parent-bump）
+make submodules-update
+```
+
+新机器克隆：`git clone --recurse-submodules`，或
+`git submodule update --init --recursive`（DavinciBaseLine 需 SSH key，其嵌套
+子模块 `toolchains/*` 用 `--recursive` 一并拉取）。
+
 ## 与后端的关系
 
 - 自动提测（网页 / 飞书 / HTTP）走 `baselines.yaml` + 后端执行器，
