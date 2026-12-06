@@ -142,6 +142,13 @@ def task_ts(task: dict[str, Any]) -> str | None:
     return None
 
 
+def _submission_group(task: dict[str, Any]) -> str:
+    """Submission grouping key: delivery_id minus the per-pipeline suffix."""
+
+    delivery = str(task.get("delivery_id") or "")
+    return re.sub(r":(mt|backend)$", "", delivery)
+
+
 def _sha8(task: dict[str, Any]) -> str:
     body = _BASELINE_SUFFIX_RE.sub("", str(task.get("id") or ""))
     match = _SHA_RE.search(body)
@@ -238,6 +245,8 @@ def summarize(task: dict[str, Any], settings: Settings) -> dict[str, Any]:
     source = result or {}
     mt = source.get("mt") if isinstance(source.get("mt"), dict) else {}
     backend = source.get("backend") if isinstance(source.get("backend"), dict) else {}
+    yosys = backend.get("yosys") if isinstance(backend.get("yosys"), dict) else {}
+    yosys_stat = yosys.get("stat") if isinstance(yosys.get("stat"), dict) else {}
     vivado = backend.get("vivado") if isinstance(backend.get("vivado"), dict) else {}
     utilization = (
         vivado.get("utilization") if isinstance(vivado.get("utilization"), dict) else {}
@@ -284,6 +293,8 @@ def summarize(task: dict[str, Any], settings: Settings) -> dict[str, Any]:
         "bestSpeedup": as_number(mt.get("best_speedup")),
         "bestThreads": _as_int(mt.get("best_threads")),
         "vivadoLut": _as_int(utilization.get("lut")),
+        "cells": _as_int(yosys_stat.get("num_cells")),
+        "group": _submission_group(task),
         "cppFiles": cpp_files,
         "cppBytes": cpp_bytes,
     }

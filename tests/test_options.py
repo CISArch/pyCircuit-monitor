@@ -34,6 +34,7 @@ defaults:
   run: {dhry_runs: 1000, max_cycles: 100000000}
 overrides:
   davinci:
+    build: {cxx: clang++-21}
     generate: {logic_depth: 65535, hierarchy: hierarchical, noinline: true,
                split: module, pch: true, compile_budget: false,
                shard_threshold_lines: 1000, shard_threshold_bytes: 4194304,
@@ -50,6 +51,7 @@ def test_defaults_and_overrides_per_baseline(tmp_path: Path) -> None:
     assert "PYC_OPT_RUN_TREG_BITS" not in rocket
 
     davinci = resolve(settings, "davinci")
+    assert davinci["PYC_OPT_BUILD_CXX"] == "clang++-21"
     assert davinci["PYC_OPT_GENERATE_LOGIC_DEPTH"] == "65535"
     assert davinci["PYC_OPT_RUN_TREG_BITS"] == "7"
     assert davinci["PYC_OPT_GENERATE_HIERARCHY"] == "hierarchical"

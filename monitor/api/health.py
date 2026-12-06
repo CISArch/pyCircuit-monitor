@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Request
 
 from .. import __version__
@@ -23,4 +25,8 @@ def health(request: Request) -> dict:
 @router.get("/queue")
 def queue(request: Request, baseline: str | None = None) -> dict:
     repo = request.app.state.repo
-    return {"rows": repo.queue_rows(baseline), "counts": repo.queue_counts()}
+    rows = [
+        {**row, "group": re.sub(r":(mt|backend)$", "", str(row.get("delivery_id") or ""))}
+        for row in repo.queue_rows(baseline)
+    ]
+    return {"rows": rows, "counts": repo.queue_counts()}

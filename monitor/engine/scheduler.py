@@ -128,6 +128,9 @@ class Scheduler:
             ),
         )
         config = self._config(spec.baseline)
+        cxx = (spec.params or {}).get("env", {}).get("PYC_OPT_BUILD_CXX")
+        if cxx:
+            config = dataclasses.replace(config, cxx=cxx)
         runner = self.runners.get(spec.pipeline)
         if runner is None:
             return {
