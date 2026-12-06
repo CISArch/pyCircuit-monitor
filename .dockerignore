@@ -1,0 +1,12 @@
+node_modules
+frontend/node_modules
+.venv
+data
+.git
+auto_perf
+dist
+*.log
+__pycache__
+.pytest_cache
+baselines
+

@@ -154,14 +154,17 @@ def _paginate_history(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any
     return records[:_HISTORY_PAGE_SIZE], note
 
 
-def build_history_markdown(records: list[dict[str, Any]]) -> str:
+def build_history_markdown(
+    records: list[dict[str, Any]], baseline: str = ""
+) -> str:
     """Summarize recent finished tasks as one average row per run."""
 
     if not records:
         return "暂无已完成的测试记录。"
     page, note = _paginate_history(records)
+    scope = f"baseline：{baseline}；" if baseline else ""
     lines = [
-        f"最近 {len(records)} 次已完成测试平均（本页 {len(page)} 条，每页最多 {_HISTORY_PAGE_SIZE} 条）：",
+        f"最近 {len(records)} 次已完成测试平均（{scope}本页 {len(page)} 条，每页最多 {_HISTORY_PAGE_SIZE} 条）：",
         "",
         (
             "| 分支 / 提交 | 测试时间 | PyCircuit cycle/s | "
@@ -190,7 +193,9 @@ def build_history_markdown(records: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def build_branch_best_markdown(entries: list[dict[str, Any]]) -> str:
+def build_branch_best_markdown(
+    entries: list[dict[str, Any]], baseline: str = ""
+) -> str:
     """Render per-branch best results sorted by P/V ratio, highest first.
 
     ``entries`` items carry ``branch``, ``sha``, ``finished_at``, ``status``
@@ -210,8 +215,8 @@ def build_branch_best_markdown(entries: list[dict[str, Any]]) -> str:
     )
     untested.sort(key=lambda item: str(item.get("branch")))
     lines = [
-        f"各分支最佳性能（共 {len(entries)} 个远端分支，按 P/V ratio 从大到小；"
-        "数字取该分支当前 head commit 最新一次已完成测试）：",
+        f"各分支最佳性能（baseline：{baseline or '-'}；共 {len(entries)} 个远端分支，"
+        "按 P/V ratio 从大到小；数字取该分支当前 head commit 最新一次已完成测试）：",
         "",
         (
             "| 分支 / 提交 | 状态 | 测试时间 | PyCircuit cycle/s | "
@@ -297,8 +302,8 @@ def build_status_markdown(
                 f"（{origin_summary}）"
             ),
             "",
-            "| 位置 | 流水线 | 分支 / 提交 | 来源 | 时间 |",
-            "| --- | --- | --- | --- | ---: |",
+            "| 位置 | 流水线 | Baseline | 分支 / 提交 | 来源 | 时间 |",
+            "| --- | --- | --- | --- | --- | ---: |",
         ]
         for item in running:
             stamp = _format_history_time(
@@ -325,17 +330,24 @@ def _status_row(
     short = sha[:8] if sha else "-"
     source = _task_source(item.get("delivery_id"))
     pipeline = str(item.get("pipeline") or "perf")
+    baseline = str(item.get("baseline") or "davinci")
     return (
-        f"| {position} | {pipeline} | `{branch}` / `{short}` | "
+        f"| {position} | {pipeline} | {baseline} | `{branch}` / `{short}` | "
         f"{source} | {stamp} |"
     )
 
 
-def build_help_markdown() -> str:
+def build_help_markdown(default_baseline: str = "") -> str:
     """Render the supported-command list for the `help` command."""
 
     lines = [
         "auto_perf 机器人支持的功能：",
+        "",
+        (
+            f"- 默认 baseline：`{default_baseline or '-'}`；"
+            "`历史`/`最佳` 默认统计该 baseline，可在后面加 baseline 名查看其他"
+            " baseline（如 `历史 davinci`）"
+        ),
         "",
         "**手动指令**（群内 @机器人 后发送）：",
         (
@@ -381,6 +393,10 @@ def build_help_markdown() -> str:
         (
             "- 多线程与后端综合由前端「流水线」页的正则白名单控制；"
             "自动轮询与手动指令都按白名单，未命中不跑"
+        ),
+        (
+            "- 多线程与后端综合只对 trace-matrix baseline（davinci）生效；"
+            "program baseline（rocket）只跑性能主线"
         ),
         (
             "- Local API 的 `pipelines` 字段可显式选择/强制流水线"
@@ -434,6 +450,7 @@ def build_card(
     failed = len(rows) - passed - timed_out
     lines = [
         f"**状态：** {labels.get(status, status)}",
+        f"**Baseline：** {result.get('baseline') or '-'}",
         f"**分支 / 提交：** `{branch}` / {commit}",
         f"**作者：** {result.get('author') or 'unknown'}",
         (
@@ -455,7 +472,7 @@ def build_card(
     if rows:
         table_lines = [
             (
-                "| trace_name | 功能 | PyCircuit cycle/s | "
+                "| 用例 / trace | 功能 | PyCircuit cycle/s | "
                 "Verilator cycle/s | P/V ratio |"
             ),
             "| --- | --- | ---: | ---: | ---: |",
@@ -485,6 +502,10 @@ def build_card(
                 f"{verilator_rate} | {ratio} |"
             )
         lines.extend(["", *table_lines])
+        if result.get("adapter") == "pycircuit":
+            lines.extend(
+                ["", "MATCH = 双后端 cycles 一致（program baseline）。"]
+            )
 
         failed_details: list[tuple[str, str]] = []
         for item in rows:

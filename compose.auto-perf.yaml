@@ -12,7 +12,10 @@ services:
     environment:
       # Baseline registry: baseline roots are mounted under /app/baselines.
       AUTO_PERF_BASELINES: /app/baselines.yaml
-      AUTO_PERF_BASELINE: davinci
+      AUTO_PERF_BASELINE: rocket
+      AUTO_PERF_AUTO_BASELINES: rocket
+      # program baseline 的 riscv64 交叉工具链（Vitis 已随 /opt/Xilinx 挂载）
+      AUTO_PERF_RISCV_GCC: /opt/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc
       AUTO_PERF_CXX: clang++
       # Shared cross-task compiler cache. The image ships ccache but no compile
       # path used it (0 hits / 0 misses until 2026-11-25); this directory is
@@ -52,12 +55,13 @@ services:
       no_proxy: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
     volumes:
       - ./auto_perf:/app/auto_perf
-      - ./baselines.yaml:/app/baselines.yaml:ro
+      - ./baselines/baselines.yaml:/app/baselines.yaml:ro
       # Phase 1: baseline checkouts are mounted; Phase 2 replaces these with
       # git submodules baked into the image/build context.
-      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/app/baselines/davinci:ro
+      - ./baselines/DavinciBaseLine:/app/baselines/davinci:ro
+      - ./baselines/pyCircuitBaseline:/app/baselines/pyCircuitBaseline:ro
       - /home/lidongzhe/pycircuit-workspace/pycircuit-riscv-cpu-baseline:/app/baselines/ibex:ro
-      - /home/lidongzhe/pycircuit-workspace/DavinciBaseLine:/opt/DavinciBaseLine
+      - ./baselines/DavinciBaseLine:/opt/DavinciBaseLine
       - /home/lidongzhe/pycircuit-workspace/auto_perf_logs:/workspace/auto_perf_logs
       - ${HOME}/.local/state/auto-perf:/home/ubuntu/.local/state/auto-perf
       - ${HOME}/.cache/auto-perf:/home/ubuntu/.cache/auto-perf

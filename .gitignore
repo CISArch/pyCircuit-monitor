@@ -29,9 +29,22 @@ scripts/__pycache__
 graph.json
 
 # Phase 1: local baseline checkouts (Phase 2: git submodules)
-baselines/
-baselines.yaml
+baselines/pyCircuitBaseline/
+baselines/DavinciBaseLine/
+baselines/baselines.yaml
+baselines/work/
 # runner 本机运行数据（模板见 .env.example / baselines.yaml.example）
 auto_perf/eda/
 auto_perf/vivado_featurestore.json
 auto_perf/CMakeFiles/
+
+# python backend
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+
+# frontend 独立工程（frontend/package.json）
+frontend/dist/
+frontend/node_modules/

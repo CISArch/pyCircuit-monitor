@@ -30,3 +30,8 @@ docker logs --tail 30 auto-perf-v2
   2026-11-26 起 4173 监控台镜像也切换为本仓库（多 baseline + 参数列 + 代码对比页）。
 - 重构版不再设置 `DAVINCIOO_ROOT`（旧环境变量只作兼容回退），baseline 解析走
   `AUTO_PERF_BASELINES`（/app/baselines.yaml）。
+- 默认 baseline 为 `rocket`：compose 需挂载
+  `pyCircuitBaseline:/app/baselines/rocket:ro`，并设置
+  `AUTO_PERF_BASELINE/AUTO_PERF_AUTO_BASELINES=rocket` 与
+  `AUTO_PERF_RISCV_GCC=/opt/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc`；
+  临时回退私有 baseline 用 `AUTO_PERF_BASELINE=davinci`。

@@ -145,7 +145,7 @@ class StorePipelineTests(unittest.TestCase):
             result = store.apply_remote_snapshot(
                 {"main": "b" * 40, "zzj/mt": "c" * 40},
                 github_repo="r/x",
-                pipelines_for=lambda branch: (
+                pipelines_for=lambda branch, baseline: (
                     (pipelines.PERF, pipelines.MT, pipelines.BACKEND)
                     if branch.startswith("zzj/")
                     else (pipelines.PERF,)
@@ -202,18 +202,21 @@ class SelectPipelinesTests(unittest.TestCase):
     def test_auto_uses_resolver(self) -> None:
         self.assertEqual(
             _select_pipelines(
-                "auto", "b", lambda branch: ("perf", "backend")
+                "auto", "b", "davinci",
+                lambda branch, baseline: ("perf", "backend"),
             ),
             ("perf", "backend"),
         )
 
     def test_explicit_list_forces_and_validates(self) -> None:
         self.assertEqual(
-            _select_pipelines(["backend", "perf", "backend"], "b", None),
+            _select_pipelines(
+                ["backend", "perf", "backend"], "b", "davinci", None
+            ),
             ("backend", "perf"),
         )
         with self.assertRaises(ValueError):
-            _select_pipelines(["nope"], "b", None)
+            _select_pipelines(["nope"], "b", "davinci", None)
 
 
 class BackendParsingTests(unittest.TestCase):

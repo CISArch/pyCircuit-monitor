@@ -128,7 +128,8 @@ def _remove_tree(path: Path) -> bool:
         shutil.rmtree(path)
         return True
     except OSError:
-        return False
+        # A parallel sweep (one per pipeline) may have deleted the tree first.
+        return not path.exists()
 
 
 def _note_pruned(directory: Path, message: str) -> None:

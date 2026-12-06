@@ -62,9 +62,10 @@ class _TaskArtifacts:
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         pipeline = getattr(task, "pipeline", pipelines.PERF) or pipelines.PERF
         suffix = "" if pipeline == pipelines.PERF else f"-{_safe_path_part(pipeline)}"
+        baseline = _safe_path_part(config.baseline or "davinci")
         name = (
             f"{_LOG_DIR_PREFIX}{timestamp}-"
-            f"{_safe_path_part(task.branch)}-{task.sha[:8]}{suffix}"
+            f"{_safe_path_part(task.branch)}-{task.sha[:8]}{suffix}--{baseline}"
         )
         try:
             self.directory = config.log_dir / name
@@ -72,7 +73,7 @@ class _TaskArtifacts:
             self.log_path = self.directory / "execution.log"
             header = (
                 f"branch={task.branch}\nsha={task.sha}\n"
-                f"pipeline={pipeline}\n"
+                f"pipeline={pipeline}\nbaseline={config.baseline}\n"
                 f"commit_url={task.commit_url}\n"
             )
             if self.request_params:

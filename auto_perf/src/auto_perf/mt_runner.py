@@ -45,6 +45,7 @@ def _base_env(
             "TREG_BITS": str(config.treg_bits),
             "PYTHON": sys.executable,
             "PYC_REPLAY_PCH": "1" if config.cpp_pch else "0",
+            "PYC_CPP_PARAMS": json.dumps(config.cpp_params, sort_keys=True),
             # PYC_EXTRA_CPP_ARGS is set per tier in run_mt_task.
         }
     )

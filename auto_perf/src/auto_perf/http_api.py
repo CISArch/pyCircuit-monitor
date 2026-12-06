@@ -23,7 +23,12 @@ from .commands import (
     params_label,
     resolve_target,
 )
-from .config import Config
+from .config import (
+    CPP_PARAM_DEFAULTS,
+    CPP_PARAMS_SETTING,
+    Config,
+    normalize_cpp_params,
+)
 from .poller import PollError, list_remote_branches
 from .store import Store
 
@@ -119,12 +124,19 @@ def _request_params(raw: object) -> dict[str, Any] | None:
     raise ParamError("params must be a string or an object")
 
 def _select_pipelines(
-    raw: object, branch: str, resolver: Callable[[str], tuple[str, ...]] | None
+    raw: object,
+    branch: str,
+    baseline: str,
+    resolver: Callable[[str, str], tuple[str, ...]] | None,
 ) -> tuple[str, ...]:
     """Resolve the requested pipeline subset (``auto`` uses the whitelist)."""
 
     if raw is None or raw == "" or raw == "auto":
-        selected = resolver(branch) if resolver is not None else (pipelines.PERF,)
+        selected = (
+            resolver(branch, baseline)
+            if resolver is not None
+            else (pipelines.PERF,)
+        )
         return tuple(selected) or (pipelines.PERF,)
     if isinstance(raw, str):
         values: Sequence[object] = [
@@ -154,7 +166,7 @@ class LocalTaskApi:
         config: Config,
         store: Store,
         wake_worker,
-        pipelines_for: Callable[[str], tuple[str, ...]] | None = None,
+        pipelines_for: Callable[[str, str], tuple[str, ...]] | None = None,
     ):
         self.config = config
         self.store = store
@@ -210,6 +222,31 @@ class LocalTaskApi:
             "error": probe.get("error") or "",
             "version": probe.get("version") or "",
             "yosys_version": probe.get("yosys_version") or "",
+        }
+
+    def _settings_payload(self) -> dict[str, object]:
+        """Runtime knobs the console may edit (stored in the settings table)."""
+
+        stored = self.store.setting(CPP_PARAMS_SETTING)
+        params = self.config.cpp_params
+        explicit: dict[str, object] = {}
+        if stored:
+            try:
+                payload = json.loads(stored)
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                explicit = {
+                    key: value
+                    for key, value in payload.items()
+                    if key in CPP_PARAM_DEFAULTS
+                }
+                params, _ = normalize_cpp_params(explicit)
+        return {
+            "cpp_params": params,
+            "cpp_params_default": dict(CPP_PARAM_DEFAULTS),
+            "cpp_params_explicit": explicit,
+            "cpp_params_source": "ui" if explicit else "default",
         }
 
     def _probe_backend(self) -> dict[str, object]:
@@ -288,10 +325,14 @@ class LocalTaskApi:
                 if self.path == "/api/pipelines":
                     self._send(200, self._pipeline_payload())
                     return
+                if self.path == "/api/settings":
+                    self._send(200, api._settings_payload())
+                    return
                 if self.path == "/api/baselines":
                     payload: dict[str, object] = {
                         "selected": api.config.baseline,
                         "default": api.config.baseline,
+                        "auto": [api.config.baseline],
                         "baselines": [],
                     }
                     if api.config.baselines_file is not None:
@@ -307,6 +348,7 @@ class LocalTaskApi:
                         payload = {
                             "selected": api.config.baseline,
                             "default": registry.default,
+                            "auto": list(registry.auto),
                             "baselines": registry.as_public_list(),
                         }
                     self._send(200, payload)
@@ -325,6 +367,32 @@ class LocalTaskApi:
             def do_PUT(self):
                 if not self._authorized():
                     self._send(401, {"error": "unauthorized"})
+                    return
+                if self.path == "/api/settings":
+                    try:
+                        body = self._body()
+                    except (ValueError, json.JSONDecodeError):
+                        self._send(400, {"error": "invalid JSON body"})
+                        return
+                    raw = body.get("cpp_params")
+                    params, errors = normalize_cpp_params(raw)
+                    if errors:
+                        self._send(400, {"ok": False, "error": "; ".join(errors)})
+                        return
+                    provided = raw if isinstance(raw, dict) else {}
+                    explicit = {
+                        key: params[key]
+                        for key in provided
+                        if key in CPP_PARAM_DEFAULTS
+                    }
+                    if explicit:
+                        api.store.save_setting(
+                            CPP_PARAMS_SETTING,
+                            json.dumps(explicit, sort_keys=True),
+                        )
+                    else:
+                        api.store.delete_setting(CPP_PARAMS_SETTING)
+                    self._send(200, {"ok": True, **api._settings_payload()})
                     return
                 if self.path != "/api/pipelines":
                     self._send(404, {"error": "not found"})
@@ -395,14 +463,48 @@ class LocalTaskApi:
                 baseline = str(
                     body.get("baseline") or api.config.baseline
                 ).strip()
+                spec: baselines.BaselineSpec | None = None
                 if api.config.baselines_file is not None:
                     try:
-                        baselines.load_registry(
+                        spec = baselines.load_registry(
                             api.config.baselines_file
                         ).get(baseline)
                     except baselines.BaselineError as exc:
                         self._send(400, {"error": str(exc)})
                         return
+                    if not spec.available:
+                        self._send(
+                            400,
+                            {
+                                "error": (
+                                    f"baseline {baseline!r} is not available "
+                                    "on this runner"
+                                )
+                            },
+                        )
+                        return
+
+                def choose(branch: str) -> tuple[str, ...]:
+                    selected = _select_pipelines(
+                        raw_pipelines, branch, baseline, api.pipelines_for
+                    )
+                    if spec is None:
+                        return selected
+                    allowed = spec.supported_pipelines
+                    unsupported = [
+                        name for name in selected if name not in allowed
+                    ]
+                    if not unsupported:
+                        return selected
+                    if raw_pipelines not in (None, "", "auto"):
+                        raise ValueError(
+                            f"baseline {baseline!r} supports only "
+                            f"{list(allowed)}"
+                        )
+                    return tuple(
+                        name for name in selected if name in allowed
+                    ) or (pipelines.PERF,)
+
                 try:
                     params = _request_params(body.get("params"))
                 except ParamError as exc:
@@ -420,9 +522,7 @@ class LocalTaskApi:
                         body.get("branch_label") or target.label
                     ).strip()
                     try:
-                        selected = _select_pipelines(
-                            raw_pipelines, target.label, api.pipelines_for
-                        )
+                        selected = choose(target.label)
                     except ValueError as exc:
                         self._send(400, {"error": str(exc)})
                         return
@@ -450,9 +550,7 @@ class LocalTaskApi:
                     body.get("branch_label") or "local:" + source.name
                 ).strip()
                 try:
-                    selected = _select_pipelines(
-                        raw_pipelines, branch_label, api.pipelines_for
-                    )
+                    selected = choose(branch_label)
                 except ValueError as exc:
                     self._send(400, {"error": str(exc)})
                     return
@@ -494,6 +592,7 @@ class LocalTaskApi:
                         callback_url=callback_url,
                         local_path=local_path,
                         pipeline=pipeline,
+                        baseline=baseline,
                         params={"baseline": baseline, **(params or {})},
                     )
                     if queued:

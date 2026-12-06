@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 import os
+import re
 
 import yaml
 
@@ -26,7 +27,8 @@ class BaselineError(ValueError):
 
 VISIBILITIES = {"private", "public"}
 MODES = {"trace-matrix", "program"}
-_ADAPTERS = {"davinci", "riscv_cpu"}
+_ADAPTERS = {"davinci", "riscv_cpu", "pycircuit"}
+_CASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _resolve(base: Path, raw: object) -> Path | None:
@@ -39,6 +41,19 @@ def _resolve(base: Path, raw: object) -> Path | None:
     if not path.is_absolute():
         path = base / path
     return path.resolve()
+
+
+@dataclass(frozen=True)
+class CaseSpec:
+    """One program-mode test case run by a baseline adapter."""
+
+    id: str
+    command: tuple[str, ...]
+    timeout_s: int = 3600
+    env: Mapping[str, str] = field(default_factory=dict)
+
+    def as_public_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "timeout_s": self.timeout_s}
 
 
 @dataclass(frozen=True)
@@ -59,15 +74,40 @@ class BaselineSpec:
     entry: Path | None = None
     model_config: Path | None = None
     description: str = ""
+    cases: tuple[CaseSpec, ...] = ()
+    stage_paths: tuple[Path, ...] = ()
+    cpp_snapshot: Path | None = None
+    cpp_module: str = ""
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def available(self) -> bool:
-        return self.root.is_dir()
+        if not self.root.is_dir():
+            return False
+        if self.mode == "trace-matrix":
+            return True
+        if not self.cases or not self.stage_paths:
+            return False
+        if any(not path.exists() for path in self.stage_paths):
+            return False
+        for case in self.cases:
+            if len(case.command) > 1 and case.command[0] in {"bash", "sh"}:
+                script = Path(case.command[1])
+                if not script.is_absolute():
+                    script = self.root / script
+                if not script.is_file():
+                    return False
+        return True
 
     @property
     def supports_trace_matrix(self) -> bool:
         return self.mode == "trace-matrix"
+
+    @property
+    def supported_pipelines(self) -> tuple[str, ...]:
+        if self.mode == "trace-matrix":
+            return ("perf", "mt", "backend")
+        return ("perf",)
 
     def as_public_dict(self) -> dict[str, Any]:
         """JSON-safe view for the HTTP API (no filesystem paths)."""
@@ -81,6 +121,8 @@ class BaselineSpec:
             "description": self.description,
             "available": self.available,
             "supports_trace_matrix": self.supports_trace_matrix,
+            "cases": [case.id for case in self.cases],
+            "pipelines": list(self.supported_pipelines),
         }
 
 
@@ -89,6 +131,7 @@ class BaselineRegistry:
     path: Path
     default: str
     specs: Mapping[str, BaselineSpec]
+    auto: tuple[str, ...] = ()
 
     def get(self, name: str | None = None) -> BaselineSpec:
         baseline_id = (name or self.default).strip()
@@ -105,6 +148,96 @@ class BaselineRegistry:
 
     def as_public_list(self) -> list[dict[str, Any]]:
         return [spec.as_public_dict() for spec in self.specs.values()]
+
+
+def _relative_to_root(root: Path, path: Path, label: str) -> Path:
+    if path != root and not path.is_relative_to(root):
+        raise BaselineError(f"{label} must stay under the baseline root")
+    return path
+
+
+def _parse_cases(baseline_id: str, raw: object) -> tuple[CaseSpec, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise BaselineError(
+            f"baseline {baseline_id!r}: cases must be a non-empty list"
+        )
+    cases: list[CaseSpec] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise BaselineError(
+                f"baseline {baseline_id!r}: case #{index + 1} must be a mapping"
+            )
+        case_id = str(item.get("id") or "").strip()
+        if not case_id or not _CASE_ID.fullmatch(case_id):
+            raise BaselineError(
+                f"baseline {baseline_id!r}: invalid case id {case_id!r}"
+            )
+        if case_id in seen:
+            raise BaselineError(
+                f"baseline {baseline_id!r}: duplicate case id {case_id!r}"
+            )
+        seen.add(case_id)
+        command = item.get("command") or ()
+        if isinstance(command, str):
+            command = (command,)
+        command = tuple(
+            str(part) for part in command if str(part).strip()
+        )
+        if not command:
+            raise BaselineError(
+                f"baseline {baseline_id!r}: case {case_id!r} needs a command"
+            )
+        try:
+            timeout_s = int(item.get("timeout_s") or 3600)
+        except (TypeError, ValueError) as exc:
+            raise BaselineError(
+                f"baseline {baseline_id!r}: case {case_id!r} timeout_s must be an integer"
+            ) from exc
+        if timeout_s <= 0:
+            raise BaselineError(
+                f"baseline {baseline_id!r}: case {case_id!r} timeout_s must be positive"
+            )
+        env_raw = item.get("env") or {}
+        if not isinstance(env_raw, Mapping):
+            raise BaselineError(
+                f"baseline {baseline_id!r}: case {case_id!r} env must be a mapping"
+            )
+        cases.append(
+            CaseSpec(
+                id=case_id,
+                command=command,
+                timeout_s=timeout_s,
+                env={str(key): str(value) for key, value in env_raw.items()},
+            )
+        )
+    return tuple(cases)
+
+
+def _parse_stage_paths(
+    baseline_id: str, root: Path, raw: object
+) -> tuple[Path, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        raise BaselineError(
+            f"baseline {baseline_id!r}: stage_paths must be a list"
+        )
+    paths: list[Path] = []
+    for item in raw:
+        resolved = _resolve(root, item)
+        if resolved is None:
+            continue
+        paths.append(
+            _relative_to_root(
+                root, resolved, f"baseline {baseline_id!r}: stage path"
+            )
+        )
+    return tuple(paths)
 
 
 def _spec_from_mapping(
@@ -132,6 +265,29 @@ def _spec_from_mapping(
         raise BaselineError(
             f"baseline {baseline_id!r}: mode must be one of {sorted(MODES)}"
         )
+    if adapter == "davinci" and mode != "trace-matrix":
+        raise BaselineError(
+            f"baseline {baseline_id!r}: davinci adapter needs trace-matrix mode"
+        )
+    if adapter == "pycircuit" and mode != "program":
+        raise BaselineError(
+            f"baseline {baseline_id!r}: pycircuit adapter needs program mode"
+        )
+    cases = _parse_cases(baseline_id, raw.get("cases"))
+    if adapter == "pycircuit" and not cases:
+        raise BaselineError(
+            f"baseline {baseline_id!r}: program adapter needs 'cases'"
+        )
+    stage_paths = _parse_stage_paths(baseline_id, root, raw.get("stage_paths"))
+    if adapter == "pycircuit" and not stage_paths:
+        raise BaselineError(
+            f"baseline {baseline_id!r}: program adapter needs 'stage_paths'"
+        )
+    cpp_snapshot = _resolve(root, raw.get("cpp_snapshot"))
+    if cpp_snapshot is not None:
+        _relative_to_root(
+            root, cpp_snapshot, f"baseline {baseline_id!r}: cpp_snapshot"
+        )
     command = raw.get("build_command") or ()
     if isinstance(command, str):
         command = (command,)
@@ -151,6 +307,10 @@ def _spec_from_mapping(
         entry=_resolve(root, raw.get("entry")),
         model_config=_resolve(root, raw.get("model_config")),
         description=str(raw.get("description") or "").strip(),
+        cases=cases,
+        stage_paths=stage_paths,
+        cpp_snapshot=cpp_snapshot,
+        cpp_module=str(raw.get("cpp_module") or "").strip(),
         metadata={
             key: value
             for key, value in raw.items()
@@ -169,6 +329,10 @@ def _spec_from_mapping(
                 "entry",
                 "model_config",
                 "description",
+                "cases",
+                "stage_paths",
+                "cpp_snapshot",
+                "cpp_module",
             }
         },
     )
@@ -207,7 +371,27 @@ def load_registry(path: Path | str | None = None) -> BaselineRegistry:
     default = str(payload.get("default") or next(iter(specs))).strip()
     if default not in specs:
         raise BaselineError(f"default baseline {default!r} is not defined")
-    return BaselineRegistry(registry_path, default, specs)
+    raw_auto = payload.get("auto")
+    if raw_auto is None:
+        auto: tuple[str, ...] = (default,)
+    else:
+        if isinstance(raw_auto, str):
+            raw_auto = [raw_auto]
+        if not isinstance(raw_auto, (list, tuple)):
+            raise BaselineError("'auto' must be a list of baseline ids")
+        auto = tuple(
+            dict.fromkeys(
+                str(item).strip() for item in raw_auto if str(item).strip()
+            )
+        )
+        if not auto:
+            auto = (default,)
+        unknown = [name for name in auto if name not in specs]
+        if unknown:
+            raise BaselineError(
+                f"unknown auto baseline(s): {', '.join(unknown)}"
+            )
+    return BaselineRegistry(registry_path, default, specs, auto)
 
 
 def try_load_registry(

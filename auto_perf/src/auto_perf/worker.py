@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from . import pipelines
-from .config import Config
+from .config import CPP_PARAMS_SETTING, Config, normalize_cpp_params
 from .feishu import build_card
 from .runner import run_task
 from .security import redact
@@ -89,12 +91,26 @@ class Worker:
         }
 
     def _process(self, task: Task) -> None:
-        perf_baseline = self.store.baseline(task.branch)
         task_baseline = str(
-            (task.params or {}).get("baseline") or self.config.baseline
+            (task.params or {}).get("baseline")
+            or task.baseline
+            or self.config.baseline
         )
+        perf_baseline = self.store.baseline(task.branch, task_baseline)
+        area_allowed = False
         try:
             task_config = self.config.for_baseline(task_baseline)
+            area_allowed = task_config.baseline_adapter == "davinci"
+            # 控制台保存的生成参数优先于 AUTO_PERF_CPP_PARAMS 默认值。
+            stored = self.store.setting(CPP_PARAMS_SETTING)
+            if stored:
+                try:
+                    payload = json.loads(stored)
+                except ValueError:
+                    payload = None
+                if isinstance(payload, dict):
+                    params, _ = normalize_cpp_params(payload)
+                    task_config = replace(task_config, cpp_params=params)
         except (ValueError, KeyError) as exc:
             result = {
                 "status": "fail",
@@ -178,8 +194,10 @@ class Worker:
             LOGGER.error("task %s completion was superseded: %s", task.id, exc)
             return
         if status == "pass" and self.pipeline == pipelines.PERF:
-            self.store.save_baseline(task.branch, task.sha, result)
-            if self.area_submitter is not None:
+            self.store.save_baseline(
+                task.branch, task.sha, result, task_baseline
+            )
+            if self.area_submitter is not None and area_allowed:
                 try:
                     # Fire-and-forget: area synthesis runs on its own
                     # bounded pool and must never block the perf worker.

@@ -1,0 +1,79 @@
+# baselines/Makefile —— 两个 baseline 的统一自动化调用入口
+#
+# 常用目标：
+#   make list               列出已注册 baseline 与用例
+#   make check              前置条件自检（baseline 目录 / pycc / 交叉编译器 / verilator）
+#   make rocket-dhrystone   rocketchip soc_vn Dhrystone（C++ + Verilator 双后端）
+#   make rocket-bench CORE=ibex_small BENCH=coremark
+#   make davinci-align TRACE=<xxx.pto.trace> [OUT=work/davinci-align]
+#
+# 被测 pyCircuit 树与工具链可用环境变量覆盖，或写入 Makefile.local（不入库）：
+#   PYCIRCUIT / PYCC / PYC_COMPILER_ROOT / RISCV_GCC / CXX / JOBS
+-include Makefile.local
+
+BASE := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+ROCKET_DIR ?= pyCircuitBaseline
+DAVINCI_DIR ?= DavinciBaseLine
+WORK ?= work
+JOBS ?= $(shell nproc 2>/dev/null || echo 8)
+CXX ?= g++
+DHRY_RUNS ?= 1000
+CORE ?= ibex_small
+BENCH ?= coremark
+DRAIN_CYCLES ?= 512
+OUT ?= $(WORK)/davinci-align
+
+_PYCC_ROOTS := $(wildcard $(BASE)/../../pyCircuit-bits-fastpath $(BASE)/../../pyCircuit-dev $(BASE)/../../pyCircuit)
+_PYCC_ROOT := $(firstword $(_PYCC_ROOTS))
+PYCIRCUIT ?= $(abspath $(if $(_PYCC_ROOT),$(_PYCC_ROOT),$(BASE)/../../pyCircuit-dev))
+PYC_TOOLCHAIN ?= $(PYCIRCUIT)/.pycircuit_out/toolchain/install
+PYCC ?= $(PYC_TOOLCHAIN)/bin/pycc
+
+_RISCV := $(wildcard /opt/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc $(HOME)/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc)
+RISCV_GCC ?= $(firstword $(_RISCV))
+
+TRACE ?= $(firstword $(wildcard $(BASE)/$(DAVINCI_DIR)/model/tests/fixtures/traces/*.pto.trace))
+
+.PHONY: help list check stage-rocket rocket-dhrystone rocket-bench davinci-align clean
+
+help:
+	@sed -n '2,10p' $(lastword $(MAKEFILE_LIST)) | sed 's/^# \?//'
+
+list:
+	@python3 "$(BASE)/list_baselines.py"
+
+check:
+	@for f in "$(BASE)/$(ROCKET_DIR)" "$(BASE)/$(DAVINCI_DIR)" "$(PYCC)" "$(RISCV_GCC)"; do \
+	  if [ -e "$$f" ]; then echo "OK   $$f"; else echo "MISS $$f"; fi; \
+	done; \
+	for c in verilator python3 tar; do \
+	  if command -v $$c >/dev/null 2>&1; then echo "OK   $$c"; else echo "MISS $$c"; fi; \
+	done
+
+stage-rocket:
+	mkdir -p "$(BASE)/$(WORK)/rocket"
+	tar -C "$(BASE)/$(ROCKET_DIR)" --exclude=./.git --exclude=./.pycircuit_out --exclude=./build -cf - . | tar -C "$(BASE)/$(WORK)/rocket" -xf -
+
+rocket-dhrystone: stage-rocket
+	cd "$(BASE)/$(WORK)/rocket" && \
+	env PYCC="$(PYCC)" PYC_COMPILER_ROOT="$(PYCIRCUIT)" PYC_TOOLCHAIN_ROOT="$(PYC_TOOLCHAIN)" \
+	    RISCV_GCC="$(RISCV_GCC)" PYC_SIM_JOBS="$(JOBS)" DHRY_RUNS="$(DHRY_RUNS)" \
+	    bash flows/scripts/run_soc_vn_case.sh
+	@echo "产物目录：$(BASE)/$(WORK)/rocket/.pycircuit_out/baselines/soc_vn_case"
+
+rocket-bench: stage-rocket
+	cd "$(BASE)/$(WORK)/rocket" && \
+	env PYCC="$(PYCC)" PYC_COMPILER_ROOT="$(PYCIRCUIT)" PYC_TOOLCHAIN_ROOT="$(PYC_TOOLCHAIN)" \
+	    RISCV_GCC="$(RISCV_GCC)" PYC_SIM_JOBS="$(JOBS)" CXX="$(CXX)" \
+	    bash flows/scripts/run_rv32_bench_case.sh --core "$(CORE)" --bench "$(BENCH)"
+
+davinci-align:
+	cd "$(BASE)/$(DAVINCI_DIR)" && \
+	env PYCC="$(PYCC)" PYCIRCUIT_ROOT="$(PYCIRCUIT)" PYC_TOOLCHAIN_ROOT="$(PYC_TOOLCHAIN)" \
+	    CXX="$(CXX)" BUILD_JOBS="$(JOBS)" PYTHON="python3" \
+	    bash model/rtl/run_pycircuit_trace_align.sh "$(PYCIRCUIT)" "$(TRACE)" "$(BASE)/$(OUT)" "$(DRAIN_CYCLES)"
+
+clean:
+	rm -rf "$(BASE)/$(WORK)"
+
+# 工作副本与产物统一落在 baselines/work/（已 gitignore）。

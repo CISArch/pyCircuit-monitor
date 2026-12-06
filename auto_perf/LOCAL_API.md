@@ -48,13 +48,17 @@ curl -X POST http://127.0.0.1:8790/api/tasks \
   同一套性能测试（本地路径任务则是复制目录执行，不走 GitHub）；
 - 结果回调格式完全相同；PASS 后照常触发面积测试（当前面积已临时关闭）；
 - 解析失败（分支不存在 / hash 不唯一）返回 400 与原因。
+- `baseline` 选填：不设时取 registry 的 `default`（当前 `rocket`，program baseline）。
+  program baseline 只支持 `perf`，显式选择 `mt`/`backend` 返回 400；不同 baseline
+  的任务目录、结果与分支基线互相独立。
 
 - `pycircuit_path` 必填：容器内视角的本机 pyCircuit 路径。
 - `callback_url` 必填：完成后接收结果的 HTTP 端点。
 - `branch_label` 选填：展示用名称，默认 `local:<目录名>`。
 - `pipelines` 选填：`"auto"`（默认，按前端配置的正则白名单决定是否加跑
-  多线程/后端综合）或显式数组（`["perf","mt","backend"]` 的任意子集，
-  **强制**执行、绕过白名单与 enabled 开关）。
+  多线程/后端综合；program baseline 会被收窄为 perf）或显式数组
+  （`["perf","mt","backend"]` 的任意子集，**强制**执行、绕过白名单与 enabled 开关；
+  与所选 baseline 不兼容时返回 400）。
 - `params` 选填：手动参数，语法与飞书手动指令一致，两种形态：
   - 字符串：空格分隔的 token，`-旗标[=值]` 透传给 pycc 的 C++ 生成，
     `NAME=值` 作为矩阵运行（生成 + replay）的环境变量，例如
@@ -69,6 +73,30 @@ curl -X POST http://127.0.0.1:8790/api/tasks \
   第一个）。
 - 单条流水线内部串行；`GET /api/health` 的 `counts_by_pipeline` 可查看
   各流水线积压。
+
+## 生成参数（C++）
+
+私有 baseline 生成 C++ 的 pycc 参数（层级/内联/逻辑深度/编译预算/分片/PCH）默认值见
+`config.CPP_PARAM_DEFAULTS`。控制台「流水线」页的「生成参数（C++）」一行输入与下面两个
+接口读写同一份设置，保存后**下一条任务生效**：
+
+```bash
+curl http://127.0.0.1:8790/api/settings
+# => {"cpp_params":{"hierarchy":"flatten","noinline":true,"logic_depth":65535,
+#     "compile_budget":false,"split":"module","pch":true,
+#     "shard_threshold_lines":1000,"shard_threshold_bytes":4194304,
+#     "shard_max_ast_nodes":5000},
+#     "cpp_params_default":{...},"cpp_params_source":"default"}
+
+# 保留模块边界并调小分片 AST 节点预算（只影响生成的 C++）
+curl -X PUT http://127.0.0.1:8790/api/settings \
+  -H "Content-Type: application/json" \
+  -d '{"cpp_params":{"hierarchy":"hierarchical","shard_max_ast_nodes":2000}}'
+```
+
+未给出的字段沿用默认值；`hierarchy` 只接受 `flatten|hierarchical`、`split` 只接受
+`module|none`，数值须非负，其余返回 400。`AUTO_PERF_CPP_PARAMS`（JSON）给进程默认值，
+单次测试可在提测参数里用 `PYC_CPP_HIERARCHY=…` 覆盖层级模式。
 
 ## 查询进度 / 结果
 

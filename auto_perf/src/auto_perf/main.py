@@ -133,13 +133,15 @@ def main() -> int:
         for worker in workers.values():
             worker.wake()
 
-    def pipelines_for(branch: str) -> tuple[str, ...]:
+    def pipelines_for(branch: str, baseline: str) -> tuple[str, ...]:
         configs = store.pipeline_configs()
-        return pipelines.pipelines_for_branch(
+        selected = pipelines.pipelines_for_branch(
             branch=branch,
             mt_config=configs[pipelines.MT],
             backend_config=configs[pipelines.BACKEND],
         )
+        supported = config.for_baseline(baseline).supported_pipelines
+        return tuple(name for name in selected if name in supported)
 
     def notify_changes(message: str) -> None:
         if config.dry_run_feishu:

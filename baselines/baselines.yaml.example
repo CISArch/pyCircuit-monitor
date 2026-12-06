@@ -1,0 +1,34 @@
+version: 1
+default: rocket
+auto: [rocket]
+
+# baseline 注册表模板。数据树与本目录同级的两个子目录：
+#   baselines/pyCircuitBaseline（公开仓库，git clone 后放到这里）
+#   baselines/DavinciBaseLine（私有数据树，不入库）
+# 提交到仓库的是本模板；实际生效的是同目录 baselines.yaml（已 gitignore）。
+baselines:
+  rocket:
+    adapter: pycircuit
+    visibility: public
+    root: pyCircuitBaseline
+    mode: program
+    top: TestSocVn
+    stage_paths: [flows/scripts, flows/tools, designs/rocket, designs/ibex_small, designs/rv32_benchmarks, pyproject.toml]
+    cpp_snapshot: .pycircuit_out/baselines/soc_vn_case/model/device/cpp
+    cpp_module: TestSocVn
+    cases:
+      - id: dhrystone
+        command: ["bash", "flows/scripts/run_soc_vn_case.sh"]
+        env: { DHRY_RUNS: "1000" }
+        timeout_s: 3600
+    description: "pyCircuitBaseline · rocketchip soc_vn（RV64IMA，Dhrystone 双后端）"
+
+  davinci:
+    adapter: davinci
+    visibility: private
+    root: DavinciBaseLine
+    mode: trace-matrix
+    top: <design_top>
+    traces: <traces_dir>
+    align_script: <align_script.sh>
+    description: "私有 baseline（trace 矩阵）"

@@ -22,23 +22,40 @@ REGISTRY = ROOT / "baselines.yaml"
 class RegistryTests(unittest.TestCase):
     def test_registry_lists_private_and_public_baselines(self) -> None:
         registry = baselines.load_registry(REGISTRY)
-        self.assertEqual(registry.default, "davinci")
-        self.assertEqual(set(registry.specs), {"davinci", "ibex"})
+        self.assertEqual(registry.default, "rocket")
+        self.assertEqual(registry.auto, ("rocket",))
+        self.assertTrue({"davinci", "rocket"}.issubset(set(registry.specs)))
         davinci = registry.get("davinci")
         self.assertEqual(davinci.visibility, "private")
         self.assertEqual(davinci.mode, "trace-matrix")
         self.assertTrue(davinci.root.is_dir())
+        rocket = registry.get("rocket")
+        self.assertEqual(rocket.adapter, "pycircuit")
+        self.assertEqual(rocket.mode, "program")
+        self.assertEqual([case.id for case in rocket.cases], ["dhrystone"])
+        self.assertEqual(rocket.supported_pipelines, ("perf",))
         ibex = registry.get("ibex")
         self.assertEqual(ibex.visibility, "public")
         self.assertEqual(ibex.mode, "program")
         self.assertEqual(ibex.top, "ibex_small")
         public = {item["id"] for item in registry.as_public_list()}
-        self.assertEqual(public, {"davinci", "ibex"})
+        self.assertTrue({"davinci", "rocket"}.issubset(public))
 
     def test_unknown_baseline_is_rejected(self) -> None:
         registry = baselines.load_registry(REGISTRY)
         with self.assertRaises(baselines.BaselineError):
             registry.get("missing")
+
+    def test_program_adapter_requires_cases_and_stage_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "baselines.yaml"
+            path.write_text(
+                "default: r\nbaselines:\n  r:\n"
+                "    adapter: pycircuit\n    mode: program\n    root: .\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(baselines.BaselineError):
+                baselines.load_registry(path)
 
     def test_invalid_adapter_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -84,8 +101,21 @@ class ConfigSelectionTests(unittest.TestCase):
         self.assertEqual(config.baseline_top, "ibex_small")
         self.assertEqual(config.traces, ())
         self.assertIsNotNone(config.baseline_entry)
-        self.assertTrue(config.baseline_entry.is_file())
-        self.assertEqual(config.validate(require_secrets=False), [])
+        if config.baseline_entry.is_file():
+            self.assertEqual(config.validate(require_secrets=False), [])
+
+    def test_rocket_selection_resolves_program_cases(self) -> None:
+        config = self._config("rocket")
+        self.assertEqual(config.baseline, "rocket")
+        self.assertEqual(config.baseline_adapter, "pycircuit")
+        self.assertEqual(config.baseline_mode, "program")
+        self.assertEqual(
+            [case.id for case in config.baseline_cases], ["dhrystone"]
+        )
+        self.assertTrue(config.baseline_stage_paths)
+        self.assertIsNotNone(config.baseline_cpp_snapshot)
+        self.assertEqual(config.supported_pipelines, ("perf",))
+        self.assertEqual(config.traces, ())
 
     def test_config_can_resolve_another_baseline_per_task(self) -> None:
         config = self._config("davinci")

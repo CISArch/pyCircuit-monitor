@@ -2,13 +2,95 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+import json
 import os
 from pathlib import Path
 import shlex
 import shutil
 
 from . import baselines, pipelines
+
+
+# settings 表键：控制台可改的 C++ 生成参数（JSON，见 CPP_PARAM_DEFAULTS）。
+CPP_PARAMS_SETTING = "cpp:params"
+
+# 私有 baseline 生成 C++ 的参数默认值（与 model/rtl/build_pycircuit_module.py 一致）。
+CPP_PARAM_DEFAULTS: dict[str, object] = {
+    "hierarchy": "flatten",
+    "noinline": True,
+    "logic_depth": 65535,
+    "compile_budget": False,
+    "split": "module",
+    "pch": True,
+    "shard_threshold_lines": 1000,
+    "shard_threshold_bytes": 4 * 1024 * 1024,
+    "shard_max_ast_nodes": 5000,
+}
+
+_CPP_ENUM_PARAMS = {
+    "hierarchy": {"flatten", "hierarchical"},
+    "split": {"module", "none"},
+}
+
+
+def normalize_cpp_params(
+    payload: dict[str, object] | None,
+) -> tuple[dict[str, object], list[str]]:
+    """Merge a partial settings payload over the defaults; return (params, errors)."""
+
+    params = dict(CPP_PARAM_DEFAULTS)
+    errors: list[str] = []
+    if payload is None:
+        return params, errors
+    if not isinstance(payload, dict):
+        return params, ["cpp_params must be an object"]
+    for key, value in payload.items():
+        if key not in params:
+            errors.append(f"unknown cpp param: {key}")
+            continue
+        default = params[key]
+        if isinstance(default, bool):
+            if not isinstance(value, bool):
+                errors.append(f"{key} must be a boolean")
+                continue
+        elif isinstance(default, int):
+            if isinstance(value, bool) or not isinstance(value, int):
+                errors.append(f"{key} must be an integer")
+                continue
+            if value < 0:
+                errors.append(f"{key} must not be negative")
+                continue
+        else:
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"{key} must be a non-empty string")
+                continue
+            value = value.strip()
+        params[key] = value
+    for key, allowed in _CPP_ENUM_PARAMS.items():
+        if params[key] not in allowed:
+            errors.append(
+                f"{key} must be one of {sorted(allowed)}"
+            )
+    return params, errors
+
+
+def _cpp_params_from_env() -> dict[str, object]:
+    """AUTO_PERF_CPP_PARAMS (JSON) overrides the defaults; malformed values fail fast."""
+
+    raw = os.environ.get("AUTO_PERF_CPP_PARAMS", "").strip()
+    if not raw:
+        return dict(CPP_PARAM_DEFAULTS)
+    try:
+        payload = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("AUTO_PERF_CPP_PARAMS must be a JSON object") from exc
+    params, errors = normalize_cpp_params(
+        payload if isinstance(payload, dict) else None
+    )
+    if errors:
+        raise ValueError("AUTO_PERF_CPP_PARAMS: " + "; ".join(errors))
+    return params
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -68,6 +150,50 @@ def _thread_tiers(name: str, default: str) -> tuple[int, ...]:
     return tuple(tiers)
 
 
+_RISCV_GCC_CANDIDATES = (
+    "/opt/Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc",
+)
+
+
+def _riscv_gcc() -> str:
+    """Resolve the riscv64 cross compiler used by program baselines."""
+
+    configured = os.environ.get("AUTO_PERF_RISCV_GCC", "").strip()
+    if configured:
+        return configured
+    found = shutil.which("riscv64-unknown-elf-gcc")
+    if found:
+        return found
+    candidates = (
+        *_RISCV_GCC_CANDIDATES,
+        str(
+            Path.home()
+            / "Xilinx/2026.2/gnu/riscv/lin/bin/riscv64-unknown-elf-gcc"
+        ),
+    )
+    return next((path for path in candidates if Path(path).is_file()), "")
+
+
+def _auto_baselines(
+    registry: "baselines.BaselineRegistry | None", raw: str
+) -> tuple[str, ...]:
+    """Baselines the poller tests automatically; default = registry auto."""
+
+    names = tuple(
+        dict.fromkeys(part.strip() for part in raw.split(",") if part.strip())
+    )
+    if names:
+        if registry is not None:
+            unknown = [name for name in names if name not in registry.specs]
+            if unknown:
+                raise ValueError(
+                    "AUTO_PERF_AUTO_BASELINES has unknown baseline(s): "
+                    + ", ".join(unknown)
+                )
+        return names
+    return tuple(registry.auto) if registry is not None else ()
+
+
 def _flag(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name)
     if raw is None:
@@ -102,6 +228,10 @@ class Config:
     model_config: Path | None
     dry_run_feishu: bool
     cpp_pch: bool
+    # C++ 生成参数（层级/逻辑深度/分片/PCH/编译预算），控制台可改。
+    cpp_params: dict[str, object] = field(
+        default_factory=lambda: dict(CPP_PARAM_DEFAULTS)
+    )
     log_max_gb: int = 100
     area_enabled: bool = True
     area_yosys: str = "yosys"
@@ -139,6 +269,19 @@ class Config:
     baselines_file: Path | None = None
     baseline_entry: Path | None = None
     baseline_align: Path | None = None
+    baseline_adapter: str = "davinci"
+    baseline_cases: tuple[baselines.CaseSpec, ...] = ()
+    baseline_stage_paths: tuple[Path, ...] = ()
+    baseline_cpp_snapshot: Path | None = None
+    baseline_cpp_module: str = ""
+    auto_baselines: tuple[str, ...] = ()
+    riscv_gcc: str = ""
+
+    @property
+    def supported_pipelines(self) -> tuple[str, ...]:
+        if self.baseline_mode == "trace-matrix":
+            return ("perf", "mt", "backend")
+        return ("perf",)
 
     def for_baseline(self, name: str) -> "Config":
         """Return a copy of this config resolved for another baseline.
@@ -176,6 +319,11 @@ class Config:
             traces=traces,
             baseline_align=spec.align_script,
             baseline_entry=spec.entry,
+            baseline_adapter=spec.adapter,
+            baseline_cases=spec.cases,
+            baseline_stage_paths=spec.stage_paths,
+            baseline_cpp_snapshot=spec.cpp_snapshot,
+            baseline_cpp_module=spec.cpp_module,
             model_config=spec.model_config,
             vivado_top=spec.top or self.vivado_top,
             pycircuit_build_command=(
@@ -342,6 +490,7 @@ class Config:
             ),
             dry_run_feishu=_flag("AUTO_PERF_DRY_RUN_FEISHU"),
             cpp_pch=_flag("AUTO_PERF_CPP_PCH", default=True),
+            cpp_params=_cpp_params_from_env(),
             area_enabled=_flag("AUTO_PERF_AREA_ENABLED", default=True),
             area_yosys=os.environ.get("AUTO_PERF_AREA_YOSYS", "yosys").strip(),
             area_liberty=(
@@ -434,6 +583,27 @@ class Config:
                 if baseline_spec is not None
                 else None
             ),
+            baseline_adapter=(
+                baseline_spec.adapter if baseline_spec is not None else "davinci"
+            ),
+            baseline_cases=(
+                baseline_spec.cases if baseline_spec is not None else ()
+            ),
+            baseline_stage_paths=(
+                baseline_spec.stage_paths if baseline_spec is not None else ()
+            ),
+            baseline_cpp_snapshot=(
+                baseline_spec.cpp_snapshot
+                if baseline_spec is not None
+                else None
+            ),
+            baseline_cpp_module=(
+                baseline_spec.cpp_module if baseline_spec is not None else ""
+            ),
+            auto_baselines=_auto_baselines(
+                registry, os.environ.get("AUTO_PERF_AUTO_BASELINES", "")
+            ),
+            riscv_gcc=_riscv_gcc(),
         )
 
     def pipeline_seeds(self) -> dict[str, dict[str, object]]:
@@ -511,12 +681,41 @@ class Config:
             errors.append(
                 f"baseline entry not found: {self.baseline_entry}"
             )
+        if self.baseline_mode == "program" and self.baseline_adapter == "pycircuit":
+            if not self.baseline_cases:
+                errors.append("program baseline has no test cases")
+            for case in self.baseline_cases:
+                if len(case.command) > 1 and case.command[0] in {"bash", "sh"}:
+                    script = Path(case.command[1])
+                    if not script.is_absolute():
+                        script = self.davincioo_root / script
+                    if not script.is_file():
+                        errors.append(
+                            f"case {case.id!r} script not found: {script}"
+                        )
+            for path in self.baseline_stage_paths:
+                if not path.exists():
+                    errors.append(f"baseline stage path not found: {path}")
+            if not self.riscv_gcc:
+                errors.append(
+                    "AUTO_PERF_RISCV_GCC is required for program baselines"
+                )
+            elif not Path(self.riscv_gcc).is_file() and shutil.which(
+                self.riscv_gcc
+            ) is None:
+                errors.append(
+                    f"riscv gcc executable not found: {self.riscv_gcc}"
+                )
+            if shutil.which("verilator") is None:
+                errors.append("verilator is required for program baselines")
         if self.model_config is not None and not self.model_config.is_file():
             errors.append(f"model config not found: {self.model_config}")
         if self.baseline_mode == "trace-matrix" and self.treg_bits != 7:
             errors.append(
                 "AUTO_PERF_TREG_BITS must be 7 for the current DavinciTop"
             )
+        _, cpp_param_errors = normalize_cpp_params(self.cpp_params)
+        errors.extend(f"cpp params: {error}" for error in cpp_param_errors)
         if not self.cxx:
             errors.append("AUTO_PERF_CXX must not be empty")
         elif shutil.which(self.cxx) is None:

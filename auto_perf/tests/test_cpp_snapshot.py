@@ -28,7 +28,7 @@ class CppSnapshotTests(unittest.TestCase):
             task_dir.mkdir()
             artifacts = _artifacts(task_dir)
 
-            _save_generated_cpp(artifacts, root / "align", "top_mod")
+            _save_generated_cpp(artifacts, source, "top_mod")
 
             self.assertEqual(artifacts.errors, [])
             index = json.loads((task_dir / "cpp" / "index.json").read_text(encoding="utf-8"))
@@ -50,7 +50,7 @@ class CppSnapshotTests(unittest.TestCase):
             task_dir.mkdir()
             artifacts = _artifacts(task_dir)
 
-            _save_generated_cpp(artifacts, root / "align", "top_mod")
+            _save_generated_cpp(artifacts, root / "align" / "dev-cpp" / "cpp", "top_mod")
 
             self.assertFalse((task_dir / "cpp" / "index.json").exists())
             self.assertEqual(len(artifacts.errors), 1)

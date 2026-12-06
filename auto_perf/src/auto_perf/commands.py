@@ -12,6 +12,7 @@ import subprocess
 import threading
 from typing import Any
 
+from . import baselines
 from . import pipelines
 from .config import Config
 from .feishu import (
@@ -216,7 +217,22 @@ class CommandProcessor:
         self.wake_worker = wake_worker
         self.pipelines_for = pipelines_for
 
-    def _branch_best_reply(self) -> str:
+    def _baseline_arg(self, tokens: list[str]) -> tuple[str, str]:
+        """Resolve an optional baseline argument for history/best commands."""
+
+        name = self.config.baseline
+        if not tokens:
+            return name, ""
+        candidate = tokens[0].strip()
+        if self.config.baselines_file is None:
+            return candidate, ""
+        try:
+            baselines.load_registry(self.config.baselines_file).get(candidate)
+        except baselines.BaselineError as exc:
+            return candidate, f"未知 baseline：{exc}"
+        return candidate, ""
+
+    def _branch_best_reply(self, baseline: str | None = None) -> str:
         """Build the per-branch best-performance summary.
 
         Pulls all remote heads from GitHub, then looks up the newest finished
@@ -230,10 +246,11 @@ class CommandProcessor:
             return f"获取远端分支失败：{exc}"
         if not refs:
             return "暂无远端分支，无法汇总各分支最佳性能。"
+        scope = baseline or self.config.baseline
         entries: list[dict[str, Any]] = []
         for branch in sorted(refs):
             sha = refs[branch]
-            record = self.store.latest_finished(branch, sha)
+            record = self.store.latest_finished(branch, sha, baseline=scope)
             entry: dict[str, Any] = {
                 "branch": branch,
                 "sha": sha,
@@ -264,7 +281,7 @@ class CommandProcessor:
                     }
                 )
             entries.append(entry)
-        return build_branch_best_markdown(entries)
+        return build_branch_best_markdown(entries, scope)
 
     def process(self, text: str, message_id: str, chat_id: str = "") -> str:
         if chat_id:
@@ -280,15 +297,26 @@ class CommandProcessor:
                 "发送 `状态` 查看测试排队情况，或发送 `help` 查看全部功能。"
                 f"{suffix}"
             )
-        if query.casefold() in _HELP:
-            return build_help_markdown()
-        if query.casefold() in _HISTORY:
+        tokens = query.split()
+        head = tokens[0].casefold() if tokens else ""
+        if len(tokens) == 1 and head in _HELP:
+            return build_help_markdown(self.config.baseline)
+        if head in _HISTORY:
+            name, error = self._baseline_arg(tokens[1:])
+            if error:
+                return error
             return build_history_markdown(
-                self.store.recent_finished(limit=_HISTORY_LIMIT)
+                self.store.recent_finished(
+                    limit=_HISTORY_LIMIT, baseline=name
+                ),
+                baseline=name,
             )
-        if query.casefold() in _BEST:
-            return self._branch_best_reply()
-        if query.casefold() in _STATUS:
+        if head in _BEST:
+            name, error = self._baseline_arg(tokens[1:])
+            if error:
+                return error
+            return self._branch_best_reply(name)
+        if len(tokens) == 1 and head in _STATUS:
             return build_status_markdown(
                 self.store.active_tasks(), self.store.counts()
             )
@@ -308,7 +336,7 @@ class CommandProcessor:
             # the branch baseline or show up as the branch's default result.
             label = f"{target.label} [{params_label(params)}]"
         selected = (
-            self.pipelines_for(target.label)
+            self.pipelines_for(target.label, self.config.baseline)
             if self.pipelines_for is not None
             else (pipelines.PERF,)
         )
@@ -326,6 +354,7 @@ class CommandProcessor:
                 github_repo=self.config.github_repo,
                 params=params,
                 pipeline=pipeline,
+                baseline=self.config.baseline,
             )
             (queued_names if queued else duplicates).append(pipeline)
         if not queued_names:
@@ -342,6 +371,7 @@ class CommandProcessor:
         ]
         lines = [
             f"正在执行 {kind} `{target_query}`：`{label}` / `{target.sha[:8]}`。",
+            f"Baseline：`{self.config.baseline}`",
             "流水线：" + "、".join(queued_names),
         ]
         if skipped:

@@ -11,6 +11,7 @@
 //   GET log?task=<dir>&path=<rel>  raw text of a .log/.txt/.json/.csv/.rpt file
 //   GET health                     proxy of the auto_perf bot /api/health
 //   GET|PUT pipelines              proxy of the bot /api/pipelines (perf/mt/backend)
+//   GET|PUT settings               proxy of the bot /api/settings (C++ emit hierarchy)
 //   POST pipelines/probe           proxy of the bot /api/pipelines/probe (tool check)
 //   GET queue                      pending/running rows from the state DB (optional)
 //   GET file|head|count            .mlir access for the IR graph view
@@ -51,13 +52,19 @@ function tsFromTaskName(name: string): string | null {
 /** auto_perf 的三条流水线；旧任务目录无后缀、result.json 无 pipeline 字段 → perf。 */
 export type Pipeline = 'perf' | 'mt' | 'backend'
 
-/** 目录名尾部形态：`-<sha8>`（perf）或 `-<sha8>-mt|-backend`。 */
-function taskNameMeta(name: string): { sha8: string; pipeline: Pipeline } {
-  const m = /-([0-9a-f]{8})(?:-(mt|backend))?$/.exec(name)
+/** 新目录尾部带 `--<baseline>`；旧目录没有该后缀，一律视为 davinci。 */
+const BASELINE_SUFFIX = /--([A-Za-z0-9_.-]+)$/
+
+/** 目录名尾部形态：`-<sha8>[-mt|-backend][--<baseline>]`。 */
+function taskNameMeta(name: string): { sha8: string; pipeline: Pipeline; baseline: string } {
+  const bm = BASELINE_SUFFIX.exec(name)
+  const body = bm ? name.slice(0, name.length - bm[0].length) : name
+  const m = /-([0-9a-f]{8})(?:-(mt|backend))?$/.exec(body)
   const suffix = m?.[2]
   return {
-    sha8: m?.[1] ?? name.slice(-8),
+    sha8: m?.[1] ?? body.slice(-8),
     pipeline: suffix === 'mt' || suffix === 'backend' ? suffix : 'perf',
+    baseline: bm?.[1] ?? 'davinci',
   }
 }
 
@@ -84,7 +91,7 @@ async function findMlirFiles(dir: string, base: string, out: string[], depth = 0
   }
 }
 
-function summarizeResult(result: any, namePipeline: Pipeline): Record<string, unknown> {
+function summarizeResult(result: any, namePipeline: Pipeline, nameBaseline = 'davinci'): Record<string, unknown> {
   const rows: any[] = Array.isArray(result?.rows) ? result.rows : []
   const cps: number[] = []
   const pv: number[] = []
@@ -101,7 +108,7 @@ function summarizeResult(result: any, namePipeline: Pipeline): Record<string, un
   const utilization = backend?.vivado?.utilization ?? null
   return {
     pipeline: asPipeline(result?.pipeline) ?? namePipeline,
-    baseline: typeof result?.baseline === 'string' ? result.baseline : 'davinci',
+    baseline: typeof result?.baseline === 'string' && result.baseline ? result.baseline : nameBaseline,
     status: result?.status ?? null,
     stage: result?.stage ?? null,
     error: result?.error || null,
@@ -144,6 +151,8 @@ export interface CppIndexEntry {
 export interface CppIndex {
   module: string | null
   generatedAt: string | null
+  /** 快照所属 baseline；旧快照没有该字段 */
+  baseline: string | null
   totalBytes: number
   files: CppIndexEntry[]
 }
@@ -183,6 +192,7 @@ function asCppIndex(raw: any): CppIndex | null {
   return {
     module: typeof raw.module === 'string' ? raw.module : null,
     generatedAt: typeof raw.generated_at === 'string' ? raw.generated_at : null,
+    baseline: typeof raw.baseline === 'string' && raw.baseline ? raw.baseline : null,
     totalBytes: Number(raw.total_bytes) || files.reduce((s, f) => s + f.size, 0),
     files,
   }
@@ -543,6 +553,18 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
     return index
   }
 
+  /** 任务 baseline：cpp/index.json 优先，其次 result.json，最后目录后缀。 */
+  async function taskBaselineOf(name: string, dir: string, index: CppIndex | null): Promise<string> {
+    if (index?.baseline) return index.baseline
+    try {
+      const raw = JSON.parse(await readFile(join(dir, 'result.json'), 'utf-8'))
+      if (typeof raw?.baseline === 'string' && raw.baseline) return raw.baseline
+    } catch {
+      /* 没有 result.json 时按目录名判定 */
+    }
+    return taskNameMeta(name).baseline
+  }
+
   // computed per-file diffs, so paging through a huge diff does not recompute
   // the whole patience walk per page; snapshots are immutable, entries are LRU.
   const cppDiffCache = new Map<string, {
@@ -586,6 +608,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
         ts: tsFromTaskName(name),
         fileCount: files.length,
         pipeline: meta.pipeline,
+        baseline: meta.baseline,
         sha8: meta.sha8,
       }
       const resultFile = join(dir, 'result.json')
@@ -593,7 +616,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
       if (rstat?.isFile()) {
         try {
           const parsed = JSON.parse(await readFile(resultFile, 'utf-8'))
-          Object.assign(task, { hasResult: true }, summarizeResult(parsed, meta.pipeline))
+          Object.assign(task, { hasResult: true }, summarizeResult(parsed, meta.pipeline, meta.baseline))
         } catch {
           task.hasResult = false
         }
@@ -697,6 +720,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
       // 三条流水线后状态库多出 pipeline 列；旧库没有该列时退回原查询
       const cols = (db.prepare('PRAGMA table_info(tasks)').all() as any[]).map((c) => c.name)
       const pipelineCol = cols.includes('pipeline') ? ', pipeline' : ''
+      const baselineCol = cols.includes('baseline') ? ', baseline' : ''
       // 手动参数单独存 task_params 表；旧库没有该表时不 join
       const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[])
         .map((r) => String(r.name))
@@ -706,7 +730,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
       const paramsCol = joinParams ? ", p.params_json" : ''
       const rows = db
         .prepare(
-          `SELECT t.delivery_id, t.branch, t.sha, t.status, t.created_at, t.started_at${pipelineCol}${paramsCol}
+          `SELECT t.delivery_id, t.branch, t.sha, t.status, t.created_at, t.started_at${pipelineCol}${baselineCol}${paramsCol}
            FROM tasks t${joinParams}
            WHERE t.status IN ('pending','running') ORDER BY t.id`,
         )
@@ -761,12 +785,12 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
   // task at that exact SHA and average its rows (arithmetic mean, same as
   // feishu._average_metrics), sorted by P/V ratio desc; untested branches last.
   const BEST_TTL_MS = 10000
-  let bestCache: { at: number; body: any } | null = null
-  let bestInflight: Promise<any> | null = null
+  const bestCache = new Map<string, { at: number; body: any }>()
+  const bestInflight = new Map<string, Promise<any>>()
 
-  async function computeBest(): Promise<any> {
+  async function computeBest(baseline: string): Promise<any> {
     const file = await stat(stateDb).catch(() => null)
-    if (!file?.isFile()) return { available: false, stateDb }
+    if (!file?.isFile()) return { available: false, stateDb, baseline }
     return withStateDb((db) => {
       const refs = db.prepare('SELECT branch, sha FROM remote_refs ORDER BY branch').all() as any[]
       const pick = db.prepare(
@@ -774,12 +798,14 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
          WHERE branch = ? AND sha = ? AND status IN ('pass','partial','fail','timeout')
          ORDER BY id DESC LIMIT 20`,
       )
-      // 同一 SHA 可能同时有 perf/mt/backend 三个任务；P/V 排名只取 perf 那条
+      // 同一 SHA 可能同时有 perf/mt/backend 三个任务；P/V 排名只取该 baseline 的 perf 那条
       const pickPerf = (branch: string, sha: string): { rec: any; result: any } | null => {
         for (const rec of pick.all(branch, sha) as any[]) {
           let result: any = null
           try { result = JSON.parse(rec.result_json) } catch { /* ignore */ }
-          if ((asPipeline(result?.pipeline) ?? 'perf') === 'perf') return { rec, result }
+          if ((asPipeline(result?.pipeline) ?? 'perf') !== 'perf') continue
+          if ((typeof result?.baseline === 'string' ? result.baseline : 'davinci') !== baseline) continue
+          return { rec, result }
         }
         return null
       }
@@ -821,6 +847,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
       entries.sort((a: any, b: any) => rank(a) - rank(b) || String(a.branch).localeCompare(String(b.branch)))
       return {
         available: true,
+        baseline,
         generatedAt: new Date().toISOString(),
         total: entries.length,
         tested: entries.filter((e: any) => e.tested).length,
@@ -829,14 +856,17 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
     })
   }
 
-  function getBest(): Promise<any> {
+  function getBest(baseline: string): Promise<any> {
     const now = Date.now()
-    if (bestCache && now - bestCache.at < BEST_TTL_MS) return Promise.resolve(bestCache.body)
-    if (bestInflight) return bestInflight
-    bestInflight = computeBest()
-      .then((body) => { bestCache = { at: Date.now(), body }; return body })
-      .finally(() => { bestInflight = null })
-    return bestInflight
+    const hit = bestCache.get(baseline)
+    if (hit && now - hit.at < BEST_TTL_MS) return Promise.resolve(hit.body)
+    const inflight = bestInflight.get(baseline)
+    if (inflight) return inflight
+    const p = computeBest(baseline)
+      .then((body) => { bestCache.set(baseline, { at: Date.now(), body }); return body })
+      .finally(() => { bestInflight.delete(baseline) })
+    bestInflight.set(baseline, p)
+    return p
   }
 
   const QUEUE_TTL_MS = 3000
@@ -853,12 +883,59 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
     return queueInflight
   }
 
+  // ---- baseline registry（runner /api/baselines，缓存 60s） ----------------
+  const BASELINES_TTL_MS = 60000
+  let baselinesCache: { at: number; body: any } | null = null
+  let baselinesInflight: Promise<any> | null = null
+
+  async function computeBaselines(): Promise<any> {
+    try {
+      const ac = new AbortController()
+      const timer = setTimeout(() => ac.abort(), 3000)
+      try {
+        const r = await fetch(`${apiBase}/api/baselines`, { signal: ac.signal })
+        if (!r.ok) return null
+        return await r.json()
+      } finally {
+        clearTimeout(timer)
+      }
+    } catch {
+      return null
+    }
+  }
+
+  function getBaselines(): Promise<any> {
+    const now = Date.now()
+    if (baselinesCache && now - baselinesCache.at < BASELINES_TTL_MS) {
+      return Promise.resolve(baselinesCache.body)
+    }
+    if (baselinesInflight) return baselinesInflight
+    baselinesInflight = computeBaselines()
+      .then((body) => { baselinesCache = { at: Date.now(), body }; return body })
+      .finally(() => { baselinesInflight = null })
+    return baselinesInflight
+  }
+
+  /** baseline 缺省链：URL ?baseline= → registry default → env → davinci。 */
+  async function defaultBaseline(url: URL): Promise<string> {
+    const asked = (url.searchParams.get('baseline') ?? '').trim()
+    if (asked) return asked
+    const registry = await getBaselines()
+    const regDefault = typeof registry?.default === 'string' ? registry.default.trim() : ''
+    if (regDefault) return regDefault
+    const envDefault = String(process.env.AUTO_PERF_DEFAULT_BASELINE ?? '').trim()
+    return envDefault || 'davinci'
+  }
+
   return function autoPerfHandler(req: any, res: any, next: Next): void {
     const url = new URL(req.url ?? '/', 'http://localhost')
     if (!url.pathname.startsWith('/api/autoperf/')) return next()
 
     if (url.pathname === '/api/autoperf/tasks') {
-      void getTasks().then((body) => json(res, 200, body, req))
+      void (async () => {
+        const [body, defaultId] = await Promise.all([getTasks(), defaultBaseline(url)])
+        json(res, 200, { ...body, defaultBaseline: defaultId }, req)
+      })()
       return
     }
 
@@ -881,6 +958,46 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
           res.end(text || '{}')
         } catch (e: any) {
           const msg = e?.name === 'AbortError' ? '机器人响应超时（10s）' : String(e?.cause?.code ?? e?.message ?? e)
+          json(res, 502, { ok: false, error: msg })
+        } finally {
+          clearTimeout(timer)
+        }
+      })()
+      return
+    }
+
+    // 生成参数：C++ 发射层级模式（flatten / hierarchical），GET 读取 / PUT 保存；
+    // 透传机器人状态码（400 非法取值）。
+    if (url.pathname === '/api/autoperf/settings') {
+      const method = String(req.method ?? 'GET').toUpperCase()
+      if (method !== 'GET' && method !== 'PUT') {
+        return json(res, 405, { ok: false, error: 'settings 只支持 GET/PUT' })
+      }
+      void (async () => {
+        let body: string | undefined
+        if (method === 'PUT') {
+          try {
+            body = await readBody(req)
+          } catch {
+            return json(res, 400, { ok: false, error: '请求体过大' })
+          }
+        }
+        const ac = new AbortController()
+        const timer = setTimeout(() => ac.abort(), 20000)
+        try {
+          const r = await fetch(`${apiBase}/api/settings`, {
+            method,
+            headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+            body,
+            signal: ac.signal,
+          })
+          const text = await r.text()
+          res.statusCode = r.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(text || '{}')
+        } catch (e: any) {
+          const msg = e?.name === 'AbortError' ? '机器人响应超时（20s）' : String(e?.cause?.code ?? e?.message ?? e)
           json(res, 502, { ok: false, error: msg })
         } finally {
           clearTimeout(timer)
@@ -981,6 +1098,30 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
             return
           }
         }
+        // registry 约束：program baseline 只支持其 pipelines（如仅 perf）
+        if (Array.isArray(pipelines) && pipelines.length) {
+          const registry = await getBaselines()
+          const chosen = baseline ||
+            (typeof registry?.default === 'string' ? registry.default.trim() : '') ||
+            String(process.env.AUTO_PERF_DEFAULT_BASELINE ?? '').trim() || 'davinci'
+          const spec = Array.isArray(registry?.baselines)
+            ? registry.baselines.find((b: any) => b?.id === chosen)
+            : null
+          const allowed: Pipeline[] | null = Array.isArray(spec?.pipelines)
+            ? spec.pipelines.map((p: unknown) => asPipeline(p)).filter((p: Pipeline | null): p is Pipeline => p !== null)
+            : null
+          if (allowed && allowed.length) {
+            const bad = (pipelines as Pipeline[]).filter((p) => !allowed.includes(p))
+            if (bad.length) {
+              const label = spec?.mode === 'program' ? 'program baseline' : 'baseline'
+              json(res, 200, {
+                ok: false,
+                error: `${chosen} ${label} 只支持 ${allowed.join(' / ')} 流水线`,
+              })
+              return
+            }
+          }
+        }
         const callback = callbackUrlFor(req)
         const ac = new AbortController()
         const timer = setTimeout(() => ac.abort(), 25000)
@@ -1032,31 +1173,35 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
 
     // 历史最高 P/V 纪录曲线：仅全 pass 任务，按测试时间排序，只保留刷新最高值的点（阶跃）
     if (url.pathname === '/api/autoperf/pvcurve') {
-      void getTasks()
-        .then((body: any) => {
-          const rows = (body.tasks ?? [])
-            // P/V 是 perf 流水线的指标；mt 的基线行虽同结构，但不进 P/V 纪录曲线
-            .filter((t: any) => (t.pipeline ?? 'perf') === 'perf')
-            // partial/fail/timeout 的 P/V 不代表完整跑分，不进纪录曲线
-            .filter((t: any) => t.status === 'pass')
-            .filter((t: any) => t.hasResult && typeof t.gmPV === 'number' && t.ts)
-            .sort((a: any, b: any) => Date.parse(a.ts) - Date.parse(b.ts))
-          const points: any[] = []
-          let best = -Infinity
-          for (const t of rows) {
-            if (t.gmPV <= best) continue
-            best = t.gmPV
-            points.push({ ts: t.ts, pv: t.gmPV, branch: t.branch ?? '', sha: t.sha ?? '', task: t.name })
-          }
-          return { total: rows.length, points }
-        })
+      void (async () => {
+        const baseline = await defaultBaseline(url)
+        const body: any = await getTasks()
+        const rows = (body.tasks ?? [])
+          // 只统计当前 baseline；缺失 baseline 的旧数据按 davinci 处理
+          .filter((t: any) => (t.baseline ?? 'davinci') === baseline)
+          // P/V 是 perf 流水线的指标；mt 的基线行虽同结构，但不进 P/V 纪录曲线
+          .filter((t: any) => (t.pipeline ?? 'perf') === 'perf')
+          // partial/fail/timeout 的 P/V 不代表完整跑分，不进纪录曲线
+          .filter((t: any) => t.status === 'pass')
+          .filter((t: any) => t.hasResult && typeof t.gmPV === 'number' && t.ts)
+          .sort((a: any, b: any) => Date.parse(a.ts) - Date.parse(b.ts))
+        const points: any[] = []
+        let best = -Infinity
+        for (const t of rows) {
+          if (t.gmPV <= best) continue
+          best = t.gmPV
+          points.push({ ts: t.ts, pv: t.gmPV, branch: t.branch ?? '', sha: t.sha ?? '', task: t.name })
+        }
+        return { total: rows.length, points, baseline }
+      })()
         .then((body) => json(res, 200, body, req))
         .catch((e) => json(res, 200, { total: 0, points: [], error: String(e?.message ?? e) }))
       return
     }
 
     if (url.pathname === '/api/autoperf/best') {
-      void getBest()
+      void defaultBaseline(url)
+        .then((baseline) => getBest(baseline))
         .then((body) => json(res, 200, body, req))
         .catch((e) => json(res, 200, { available: false, error: String(e?.message ?? e) }))
       return
@@ -1124,8 +1269,16 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
           readCppIndex(baseName, baseDir),
           readCppIndex(targetName, targetDir),
         ])
-        const side = (task: string, index: CppIndex | null) => ({
+        const [baseBaseline, targetBaseline] = await Promise.all([
+          taskBaselineOf(baseName, baseDir, baseIndex),
+          taskBaselineOf(targetName, targetDir, targetIndex),
+        ])
+        if (baseBaseline !== targetBaseline) {
+          return json(res, 409, { error: `跨 baseline 不可比较：${baseBaseline} vs ${targetBaseline}` })
+        }
+        const side = (task: string, index: CppIndex | null, baseline: string) => ({
           task,
+          baseline,
           available: !!index,
           files: index?.files.length ?? 0,
           bytes: index?.totalBytes ?? 0,
@@ -1146,8 +1299,8 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
             return { path: p, status, baseSize: a?.size ?? 0, targetSize: b?.size ?? 0 }
           })
           return json(res, 200, {
-            base: side(baseName, baseIndex),
-            target: side(targetName, targetIndex),
+            base: side(baseName, baseIndex, baseBaseline),
+            target: side(targetName, targetIndex, targetBaseline),
             files,
             summary,
           }, req)
@@ -1282,6 +1435,13 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
           readCppIndex(baseName, baseDir),
           readCppIndex(targetName, targetDir),
         ])
+        const [baseBaseline, targetBaseline] = await Promise.all([
+          taskBaselineOf(baseName, baseDir, baseIndex),
+          taskBaselineOf(targetName, targetDir, targetIndex),
+        ])
+        if (baseBaseline !== targetBaseline) {
+          return json(res, 409, { error: `跨 baseline 不可比较：${baseBaseline} vs ${targetBaseline}` })
+        }
         const baseFiles = new Map((baseIndex?.files ?? []).map((f) => [f.path, f]))
         const targetFiles = new Map((targetIndex?.files ?? []).map((f) => [f.path, f]))
         const files: any[] = []
@@ -1349,7 +1509,7 @@ export function autoPerfApi(opts: AutoPerfApiOptions = {}): Middleware {
           name,
           ts: tsFromTaskName(name),
           result,
-          summary: result ? summarizeResult(result, taskNameMeta(name).pipeline) : null,
+          summary: result ? summarizeResult(result, taskNameMeta(name).pipeline, taskNameMeta(name).baseline) : null,
           logSize: lg?.size ?? 0,
           logMtime: lg?.mtimeMs ?? null,
           fileCount: files.length,

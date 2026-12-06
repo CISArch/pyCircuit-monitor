@@ -33,7 +33,8 @@ _TASKS_TABLE_COLUMNS = """
                     finished_at TEXT,
                     result_json TEXT,
                     notification_error TEXT,
-                    pipeline TEXT NOT NULL DEFAULT 'perf'
+                    pipeline TEXT NOT NULL DEFAULT 'perf',
+                    baseline TEXT NOT NULL DEFAULT 'davinci'
 """
 
 
@@ -63,22 +64,21 @@ def _migrate_tasks_status_check(connection: sqlite3.Connection) -> None:
         str(row[1])
         for row in connection.execute("PRAGMA table_info(tasks)").fetchall()
     }
-    if "pipeline" in existing:
-        connection.execute("INSERT INTO tasks_new SELECT * FROM tasks")
-    else:
-        connection.execute(
-            """
-            INSERT INTO tasks_new(
-                id, delivery_id, branch, sha, author, commit_url, status,
-                attempts, created_at, started_at, finished_at, result_json,
-                notification_error, pipeline
-            )
-            SELECT id, delivery_id, branch, sha, author, commit_url, status,
-                   attempts, created_at, started_at, finished_at, result_json,
-                   notification_error, 'perf'
-            FROM tasks
-            """
+    pipeline_expr = "pipeline" if "pipeline" in existing else "'perf'"
+    baseline_expr = "baseline" if "baseline" in existing else "'davinci'"
+    connection.execute(
+        f"""
+        INSERT INTO tasks_new(
+            id, delivery_id, branch, sha, author, commit_url, status,
+            attempts, created_at, started_at, finished_at, result_json,
+            notification_error, pipeline, baseline
         )
+        SELECT id, delivery_id, branch, sha, author, commit_url, status,
+               attempts, created_at, started_at, finished_at, result_json,
+               notification_error, {pipeline_expr}, {baseline_expr}
+        FROM tasks
+        """
+    )
     connection.execute("DROP TABLE tasks")
     connection.execute("ALTER TABLE tasks_new RENAME TO tasks")
     connection.execute(
@@ -106,6 +106,62 @@ def _migrate_tasks_pipeline(connection: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS tasks_pipeline_status_id "
         "ON tasks(pipeline, status, id)"
     )
+
+
+def _migrate_tasks_baseline(connection: sqlite3.Connection) -> None:
+    """Add the baseline column to databases created before multi-baseline."""
+
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
+    ).fetchone()
+    if row is None:
+        return
+    columns = {
+        str(item[1])
+        for item in connection.execute("PRAGMA table_info(tasks)").fetchall()
+    }
+    if "baseline" not in columns:
+        connection.execute(
+            "ALTER TABLE tasks ADD COLUMN baseline TEXT NOT NULL DEFAULT 'davinci'"
+        )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS tasks_baseline_status_id "
+        "ON tasks(baseline, status, id)"
+    )
+
+
+def _migrate_baselines_table(connection: sqlite3.Connection) -> None:
+    """Scope stored per-branch baselines by baseline id."""
+
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='baselines'"
+    ).fetchone()
+    if row is None:
+        return
+    if "PRIMARY KEY (baseline, branch)" in str(row["sql"] or ""):
+        return
+    connection.execute(
+        """
+        CREATE TABLE baselines_new (
+            baseline TEXT NOT NULL DEFAULT 'davinci',
+            branch TEXT NOT NULL,
+            sha TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (baseline, branch)
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT OR REPLACE INTO baselines_new(
+            baseline, branch, sha, result_json, updated_at
+        )
+        SELECT 'davinci', branch, sha, result_json, updated_at FROM baselines
+        """
+    )
+    connection.execute("DROP TABLE baselines")
+    connection.execute("ALTER TABLE baselines_new RENAME TO baselines")
 
 
 def _migrate_local_requests_nullable_path(connection: sqlite3.Connection) -> None:
@@ -159,6 +215,7 @@ class Task:
     callback_url: str | None = None
     params: dict[str, Any] | None = None
     pipeline: str = pipelines.PERF
+    baseline: str = "davinci"
 
 
 @dataclass(frozen=True)
@@ -207,10 +264,12 @@ class Store:
                 CREATE INDEX IF NOT EXISTS tasks_status_id
                     ON tasks(status, id);
                 CREATE TABLE IF NOT EXISTS baselines (
-                    branch TEXT PRIMARY KEY,
+                    baseline TEXT NOT NULL DEFAULT 'davinci',
+                    branch TEXT NOT NULL,
                     sha TEXT NOT NULL,
                     result_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (baseline, branch)
                 );
                 CREATE TABLE IF NOT EXISTS remote_refs (
                     branch TEXT PRIMARY KEY,
@@ -242,6 +301,8 @@ class Store:
             )
             _migrate_tasks_status_check(connection)
             _migrate_tasks_pipeline(connection)
+            _migrate_tasks_baseline(connection)
+            _migrate_baselines_table(connection)
             _migrate_local_requests_nullable_path(connection)
             connection.execute(
                 """
@@ -256,17 +317,23 @@ class Store:
         refs: dict[str, str],
         *,
         github_repo: str,
-        pipelines_for: Callable[[str], Sequence[str]] | None = None,
-        baseline: str = "davinci",
+        pipelines_for: Callable[[str, str], Sequence[str]] | None = None,
+        baselines: Sequence[str] | str = ("davinci",),
     ) -> SnapshotResult:
         """Atomically seed or compare all remote heads and queue changes.
 
-        ``pipelines_for(branch)`` returns the pipelines to enqueue for a
-        changed branch (defaults to the perf mainline only).
+        ``pipelines_for(branch, baseline)`` returns the pipelines to enqueue
+        for a changed branch (defaults to the perf mainline only).
         """
 
         if not refs:
             raise ValueError("remote branch snapshot must not be empty")
+        names = (baselines,) if isinstance(baselines, str) else tuple(baselines)
+        names = tuple(
+            dict.fromkeys(str(name).strip() for name in names if str(name).strip())
+        )
+        if not names:
+            raise ValueError("at least one baseline is required")
         now = _now()
         with self._connection() as connection:
             # Polling and the worker share one database; lock before reading the
@@ -302,44 +369,47 @@ class Store:
             queued_by_pipeline: dict[str, int] = {}
             for branch in changed:
                 sha = refs[branch]
-                selected = (
-                    tuple(pipelines_for(branch))
-                    if pipelines_for is not None
-                    else (pipelines.PERF,)
-                )
-                if not selected:
-                    selected = (pipelines.PERF,)
-                for pipeline in dict.fromkeys(selected):
-                    cursor = connection.execute(
-                        """
-                        INSERT OR IGNORE INTO tasks(
-                            delivery_id, branch, sha, author, commit_url,
-                            status, created_at, pipeline
-                        ) VALUES (?, ?, ?, '', ?, 'pending', ?, ?)
-                        """,
-                        (
-                            pipelines.delivery_id(f"poll:{branch}:{sha}", pipeline),
-                            branch,
-                            sha,
-                            f"https://github.com/{github_repo}/commit/{sha}",
-                            now,
-                            pipeline,
-                        ),
+                for baseline in names:
+                    selected = (
+                        tuple(pipelines_for(branch, baseline))
+                        if pipelines_for is not None
+                        else (pipelines.PERF,)
                     )
-                    queued += cursor.rowcount
-                    if cursor.rowcount:
-                        connection.execute(
-                            "INSERT OR REPLACE INTO task_params VALUES (?, ?)",
+                    if not selected:
+                        selected = (pipelines.PERF,)
+                    for pipeline in dict.fromkeys(selected):
+                        delivery_id = pipelines.delivery_id(
+                            f"poll:{branch}:{sha}:{baseline}", pipeline
+                        )
+                        cursor = connection.execute(
+                            """
+                            INSERT OR IGNORE INTO tasks(
+                                delivery_id, branch, sha, author, commit_url,
+                                status, created_at, pipeline, baseline
+                            ) VALUES (?, ?, ?, '', ?, 'pending', ?, ?, ?)
+                            """,
                             (
-                                pipelines.delivery_id(
-                                    f"poll:{branch}:{sha}", pipeline
-                                ),
-                                json.dumps({"baseline": baseline}),
+                                delivery_id,
+                                branch,
+                                sha,
+                                f"https://github.com/{github_repo}/commit/{sha}",
+                                now,
+                                pipeline,
+                                baseline,
                             ),
                         )
-                        queued_by_pipeline[pipeline] = (
-                            queued_by_pipeline.get(pipeline, 0) + 1
-                        )
+                        queued += cursor.rowcount
+                        if cursor.rowcount:
+                            connection.execute(
+                                "INSERT OR REPLACE INTO task_params VALUES (?, ?)",
+                                (
+                                    delivery_id,
+                                    json.dumps({"baseline": baseline}),
+                                ),
+                            )
+                            queued_by_pipeline[pipeline] = (
+                                queued_by_pipeline.get(pipeline, 0) + 1
+                            )
             connection.executemany(
                 """
                 INSERT INTO remote_refs(branch, sha, observed_at)
@@ -374,6 +444,7 @@ class Store:
         github_repo: str,
         params: dict[str, Any] | None = None,
         pipeline: str = pipelines.PERF,
+        baseline: str = "davinci",
     ) -> bool:
         """Persist one externally requested task, deduplicated by delivery ID.
 
@@ -386,8 +457,8 @@ class Store:
                 """
                 INSERT OR IGNORE INTO tasks(
                     delivery_id, branch, sha, author, commit_url,
-                    status, created_at, pipeline
-                ) VALUES (?, ?, ?, '', ?, 'pending', ?, ?)
+                    status, created_at, pipeline, baseline
+                ) VALUES (?, ?, ?, '', ?, 'pending', ?, ?, ?)
                 """,
                 (
                     delivery_id,
@@ -396,6 +467,7 @@ class Store:
                     f"https://github.com/{github_repo}/commit/{sha}",
                     _now(),
                     pipeline,
+                    baseline,
                 ),
             )
             if cursor.rowcount == 1 and params:
@@ -526,6 +598,12 @@ class Store:
                 (key, value, _now()),
             )
 
+    def delete_setting(self, key: str) -> None:
+        """Remove one persisted runtime setting."""
+
+        with self._connection() as connection:
+            connection.execute("DELETE FROM settings WHERE key=?", (key,))
+
     def enqueue_local(
         self,
         *,
@@ -536,6 +614,7 @@ class Store:
         local_path: str | None = None,
         pipeline: str = pipelines.PERF,
         params: dict[str, Any] | None = None,
+        baseline: str = "davinci",
     ) -> bool:
         """Persist one externally-submitted test request.
 
@@ -560,10 +639,10 @@ class Store:
                 """
                 INSERT OR IGNORE INTO tasks(
                     delivery_id, branch, sha, author, commit_url,
-                    status, created_at, pipeline
-                ) VALUES (?, ?, ?, 'local', '', 'pending', ?, ?)
+                    status, created_at, pipeline, baseline
+                ) VALUES (?, ?, ?, 'local', '', 'pending', ?, ?, ?)
                 """,
-                (delivery_id, branch_label, sha, _now(), pipeline),
+                (delivery_id, branch_label, sha, _now(), pipeline, baseline),
             )
             if params:
                 connection.execute(
@@ -647,6 +726,7 @@ class Store:
                     json.loads(row["params_json"]) if row["params_json"] else None
                 ),
                 pipeline=str(row["pipeline"] or pipelines.PERF),
+                baseline=str(row["baseline"] or "davinci"),
             )
         finally:
             connection.close()
@@ -681,12 +761,16 @@ class Store:
             if cursor.rowcount != 1:
                 raise RuntimeError(f"task {task_id} is not running")
 
-    def baseline(self, branch: str) -> dict[str, Any] | None:
-        """Load the last all-pass result for one branch."""
+    def baseline(
+        self, branch: str, baseline_id: str = "davinci"
+    ) -> dict[str, Any] | None:
+        """Load the last all-pass result for one branch and baseline."""
 
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT result_json FROM baselines WHERE branch=?", (branch,)
+                "SELECT result_json FROM baselines "
+                "WHERE branch=? AND baseline=?",
+                (branch, baseline_id),
             ).fetchone()
         if row is None:
             return None
@@ -694,7 +778,11 @@ class Store:
         return parsed if isinstance(parsed, dict) else None
 
     def save_baseline(
-        self, branch: str, sha: str, result: dict[str, Any]
+        self,
+        branch: str,
+        sha: str,
+        result: dict[str, Any],
+        baseline_id: str = "davinci",
     ) -> None:
         """Replace one branch's baseline after an all-pass task."""
 
@@ -702,14 +790,14 @@ class Store:
         with self._connection() as connection:
             connection.execute(
                 """
-                INSERT INTO baselines(branch, sha, result_json, updated_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(branch) DO UPDATE SET
+                INSERT INTO baselines(baseline, branch, sha, result_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(baseline, branch) DO UPDATE SET
                     sha=excluded.sha,
                     result_json=excluded.result_json,
                     updated_at=excluded.updated_at
                 """,
-                (branch, sha, encoded, _now()),
+                (baseline_id, branch, sha, encoded, _now()),
             )
 
     def counts(self) -> dict[str, int]:
@@ -754,7 +842,7 @@ class Store:
             rows = connection.execute(
                 """
                 SELECT delivery_id, branch, sha, status, created_at, started_at,
-                       pipeline
+                       pipeline, baseline
                 FROM tasks
                 WHERE status IN ('pending', 'running')
                 ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, id
@@ -763,7 +851,10 @@ class Store:
         return [dict(row) for row in rows]
 
     def recent_finished(
-        self, limit: int = 10, pipeline: str = pipelines.PERF
+        self,
+        limit: int = 10,
+        pipeline: str = pipelines.PERF,
+        baseline: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest completed tasks, newest first."""
 
@@ -772,14 +863,16 @@ class Store:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT branch, sha, status, started_at, finished_at, result_json
+                SELECT branch, sha, status, started_at, finished_at,
+                       result_json, baseline
                 FROM tasks
                 WHERE status IN ('pass', 'partial', 'fail', 'timeout')
                   AND pipeline=?
+                  AND (? IS NULL OR baseline = ?)
                 ORDER BY finished_at DESC, id DESC
                 LIMIT ?
                 """,
-                (pipeline, limit),
+                (pipeline, baseline, baseline, limit),
             ).fetchall()
         records: list[dict[str, Any]] = []
         for row in rows:
@@ -796,13 +889,18 @@ class Store:
                     "status": str(row["status"]),
                     "started_at": str(row["started_at"] or ""),
                     "finished_at": str(row["finished_at"] or ""),
+                    "baseline": str(row["baseline"] or "davinci"),
                     "result": parsed,
                 }
             )
         return records
 
     def latest_finished(
-        self, branch: str, sha: str, pipeline: str = pipelines.PERF
+        self,
+        branch: str,
+        sha: str,
+        pipeline: str = pipelines.PERF,
+        baseline: str | None = None,
     ) -> dict[str, Any] | None:
         """Return the newest finished task for one branch head, or None.
 
@@ -813,15 +911,17 @@ class Store:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT branch, sha, status, started_at, finished_at, result_json
+                SELECT branch, sha, status, started_at, finished_at,
+                       result_json, baseline
                 FROM tasks
                 WHERE branch=? AND sha=?
                   AND status IN ('pass', 'partial', 'fail', 'timeout')
                   AND pipeline=?
+                  AND (? IS NULL OR baseline = ?)
                 ORDER BY finished_at DESC, id DESC
                 LIMIT 1
                 """,
-                (branch, sha, pipeline),
+                (branch, sha, pipeline, baseline, baseline),
             ).fetchone()
         if row is None:
             return None
@@ -837,6 +937,7 @@ class Store:
             "status": str(row["status"]),
             "started_at": str(row["started_at"] or ""),
             "finished_at": str(row["finished_at"] or ""),
+            "baseline": str(row["baseline"] or "davinci"),
             "result": parsed,
         }
 

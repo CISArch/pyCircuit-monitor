@@ -107,13 +107,16 @@ class Poller:
         store: Store,
         wake_worker: Callable[[], None],
         notify_changes: Callable[[str], None] | None = None,
-        pipelines_for: Callable[[str], tuple[str, ...]] | None = None,
+        pipelines_for: Callable[[str, str], tuple[str, ...]] | None = None,
     ):
         self.config = config
         self.store = store
         self.wake_worker = wake_worker
         self.notify_changes = notify_changes
         self.pipelines_for = pipelines_for
+
+    def _baselines(self) -> tuple[str, ...]:
+        return tuple(self.config.auto_baselines) or (self.config.baseline,)
 
     def poll_once(self) -> SnapshotResult:
         """Apply one complete remote snapshot and wake for queued changes."""
@@ -124,7 +127,7 @@ class Poller:
             refs,
             github_repo=self.config.github_repo,
             pipelines_for=self.pipelines_for,
-            baseline=self.config.baseline,
+            baselines=self._baselines(),
         )
         if result.seeded:
             LOGGER.info("seeded %s remote branches; no tasks queued", len(refs))
@@ -141,23 +144,27 @@ class Poller:
             lines = ["发现 pycircuit 分支更新："]
             for branch in result.changed:
                 old_sha = previous.get(branch)
-                selected = (
-                    self.pipelines_for(branch)
-                    if self.pipelines_for is not None
-                    else ("perf",)
-                )
-                extra = "".join(
-                    f" +{name}" for name in selected if name != "perf"
-                )
+                targets: list[str] = []
+                for baseline in self._baselines():
+                    selected = (
+                        self.pipelines_for(branch, baseline)
+                        if self.pipelines_for is not None
+                        else ("perf",)
+                    )
+                    extra = "".join(
+                        f" +{name}" for name in selected if name != "perf"
+                    )
+                    targets.append(f"`{baseline}`{extra}")
+                joined = "、".join(targets)
                 if old_sha is None:
                     lines.append(
                         f"- 新分支 `{branch}`：`{refs[branch][:8]}`，"
-                        f"已加入测试队列{extra}"
+                        f"已加入测试队列（{joined}）"
                     )
                 else:
                     lines.append(
                         f"- `{branch}`：`{old_sha[:8]}` -> "
-                        f"`{refs[branch][:8]}`，已加入测试队列{extra}"
+                        f"`{refs[branch][:8]}`，已加入测试队列（{joined}）"
                     )
             try:
                 self.notify_changes("\n".join(lines))

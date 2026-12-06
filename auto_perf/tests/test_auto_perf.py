@@ -33,7 +33,7 @@ from auto_perf.commands import (
     resolve_target,
 )
 from auto_perf.command_bot import message_command_text
-from auto_perf.config import Config
+from auto_perf.config import Config, normalize_cpp_params
 from auto_perf.feishu import (
     _format_ratio,
     build_area_card,
@@ -132,6 +132,20 @@ def _finish_task(
 
 
 class ConfigTests(unittest.TestCase):
+    def test_cpp_params_normalize_defaults_and_reject_bad_values(self) -> None:
+        params, errors = normalize_cpp_params(None)
+        self.assertEqual(errors, [])
+        self.assertEqual(params["hierarchy"], "flatten")
+        self.assertEqual(params["shard_threshold_bytes"], 4 * 1024 * 1024)
+        params, errors = normalize_cpp_params({"pch": False, "logic_depth": 1024})
+        self.assertEqual(errors, [])
+        self.assertFalse(params["pch"])
+        self.assertEqual(params["logic_depth"], 1024)
+        _, errors = normalize_cpp_params(
+            {"logic_depth": -1, "pch": "yes", "split": "chunk"}
+        )
+        self.assertEqual(len(errors), 3)
+
     def test_current_davinci_top_requires_seven_bit_tile_registers(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             config = fixture_config(Path(temp))
@@ -152,6 +166,7 @@ class ConfigTests(unittest.TestCase):
                 os.environ,
                 {
                     "DAVINCIOO_ROOT": str(root),
+                    "AUTO_PERF_BASELINE": "davinci",
                     "AUTO_PERF_TRACE": str(fixture.trace),
                     "AUTO_PERF_MODEL_CONFIG": str(fixture.model_config),
                     "AUTO_PERF_TREG_BITS": "7",
@@ -179,6 +194,7 @@ class ConfigTests(unittest.TestCase):
                 os.environ,
                 {
                     "DAVINCIOO_ROOT": str(root),
+                    "AUTO_PERF_BASELINE": "davinci",
                     "AUTO_PERF_TRACE": str(fixture.trace),
                     "AUTO_PERF_MODEL_CONFIG": str(fixture.model_config),
                     "AUTO_PERF_TREG_BITS": "7",
@@ -192,6 +208,7 @@ class ConfigTests(unittest.TestCase):
                 os.environ,
                 {
                     "DAVINCIOO_ROOT": str(root),
+                    "AUTO_PERF_BASELINE": "davinci",
                     "AUTO_PERF_TRACE": str(fixture.trace),
                     "AUTO_PERF_MODEL_CONFIG": str(fixture.model_config),
                     "AUTO_PERF_TREG_BITS": "7",
@@ -217,6 +234,7 @@ class ConfigTests(unittest.TestCase):
                 os.environ,
                 {
                     "DAVINCIOO_ROOT": str(root),
+                    "AUTO_PERF_BASELINE": "davinci",
                     "AUTO_PERF_MODEL_CONFIG": str(fixture.model_config),
                     "AUTO_PERF_DRY_RUN_FEISHU": "1",
                     "PATH": os.environ["PATH"],
@@ -244,6 +262,7 @@ class ConfigTests(unittest.TestCase):
                 os.environ,
                 {
                     "DAVINCIOO_ROOT": str(root),
+                    "AUTO_PERF_BASELINE": "davinci",
                     "AUTO_PERF_TRACE": str(traces_dir),
                     "AUTO_PERF_MODEL_CONFIG": str(fixture.model_config),
                     "AUTO_PERF_DRY_RUN_FEISHU": "1",
@@ -393,7 +412,7 @@ class CommandTests(unittest.TestCase):
                 config,
                 store,
                 lambda: None,
-                pipelines_for=lambda branch: (
+                pipelines_for=lambda branch, baseline: (
                     ("perf", "mt") if branch == "zzj/mt" else ("perf",)
                 ),
             )
@@ -655,9 +674,18 @@ class CommandTests(unittest.TestCase):
             reply = processor.process("状态", "om_status")
             self.assertIn("进行中 1 · 排队 2", reply)
             self.assertIn("飞书指令 1 · GitHub 轮询 1 · 本地 API 1", reply)
-            self.assertIn("| 进行中 | perf | `alpha` / `aaaaaaaa` | 飞书指令 |", reply)
-            self.assertIn("| #1 | perf | `beta` / `bbbbbbbb` | GitHub 轮询 |", reply)
-            self.assertIn("| #2 | perf | `gamma` / `aaaaaaaa` | 本地 API |", reply)
+            self.assertIn(
+                "| 进行中 | perf | davinci | `alpha` / `aaaaaaaa` | 飞书指令 |",
+                reply,
+            )
+            self.assertIn(
+                "| #1 | perf | davinci | `beta` / `bbbbbbbb` | GitHub 轮询 |",
+                reply,
+            )
+            self.assertIn(
+                "| #2 | perf | davinci | `gamma` / `aaaaaaaa` | 本地 API |",
+                reply,
+            )
             self.assertIn("历史累计", reply)
             self.assertNotIn("正在执行", reply)
             self.assertEqual(store.counts()["running"], 1)
@@ -1262,7 +1290,7 @@ class CardTests(unittest.TestCase):
         self.assertNotIn("elements", card["card"])
         self.assertNotIn("lark_md", encoded)
         self.assertIn("| ---", encoded)
-        self.assertIn("trace_name", encoded)
+        self.assertIn("用例 / trace", encoded)
         self.assertIn("example.pto.trace", encoded)
         self.assertNotIn("| variant |", encoded)
         self.assertNotIn("davinci_top", encoded)
@@ -2438,6 +2466,121 @@ class LocalRequestTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, 400)
             finally:
                 api.stop()
+
+    def test_http_api_settings_get_and_put(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = self._local_config(root)
+            store = Store(root / "state.sqlite3")
+            store.initialize()
+            api = LocalTaskApi(config, store, lambda: None)
+            api.start()
+            try:
+                port = api._server.server_port
+                settings_url = f"http://127.0.0.1:{port}/api/settings"
+                with urllib.request.urlopen(settings_url, timeout=10) as response:
+                    payload = json.loads(response.read())
+                self.assertEqual(payload["cpp_params"]["hierarchy"], "flatten")
+                self.assertEqual(payload["cpp_params"]["split"], "module")
+                self.assertEqual(payload["cpp_params_source"], "default")
+                body = json.dumps(
+                    {
+                        "cpp_params": {
+                            "hierarchy": "hierarchical",
+                            "shard_max_ast_nodes": 2000,
+                        }
+                    }
+                ).encode()
+                request = urllib.request.Request(
+                    settings_url,
+                    data=body,
+                    headers={"Content-Type": "application/json"},
+                    method="PUT",
+                )
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    saved = json.loads(response.read())
+                self.assertTrue(saved["ok"])
+                self.assertEqual(saved["cpp_params"]["hierarchy"], "hierarchical")
+                self.assertEqual(saved["cpp_params"]["shard_max_ast_nodes"], 2000)
+                self.assertEqual(saved["cpp_params"]["logic_depth"], 65535)
+                self.assertEqual(saved["cpp_params_source"], "ui")
+                self.assertEqual(
+                    saved["cpp_params_explicit"],
+                    {"hierarchy": "hierarchical", "shard_max_ast_nodes": 2000},
+                )
+                stored = json.loads(store.setting("cpp:params"))
+                self.assertEqual(
+                    stored,
+                    {"hierarchy": "hierarchical", "shard_max_ast_nodes": 2000},
+                )
+                bad = json.dumps({"cpp_params": {"split": "chunk"}}).encode()
+                request = urllib.request.Request(
+                    settings_url,
+                    data=bad,
+                    headers={"Content-Type": "application/json"},
+                    method="PUT",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(request, timeout=10)
+                self.assertEqual(caught.exception.code, 400)
+                clear = json.dumps({"cpp_params": {}}).encode()
+                request = urllib.request.Request(
+                    settings_url,
+                    data=clear,
+                    headers={"Content-Type": "application/json"},
+                    method="PUT",
+                )
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    cleared = json.loads(response.read())
+                self.assertEqual(cleared["cpp_params_source"], "default")
+                self.assertEqual(cleared["cpp_params_explicit"], {})
+                self.assertEqual(store.setting("cpp:params"), "")
+            finally:
+                api.stop()
+
+    def test_worker_applies_stored_cpp_params(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config = fixture_config(Path(temp))
+            store = Store(config.state_db)
+            store.initialize()
+            seen: list[tuple[str, int]] = []
+
+            def runner(_task, task_config):
+                seen.append(
+                    (
+                        str(task_config.cpp_params["hierarchy"]),
+                        int(task_config.cpp_params["shard_max_ast_nodes"]),
+                    )
+                )
+                return {
+                    "status": "pass",
+                    "branch": "b",
+                    "sha": SHA_A,
+                    "rows": [],
+                    "pipeline": "perf",
+                }
+
+            worker = Worker(
+                config, store, lambda _card: "", lambda: True, runner=runner
+            )
+            for index in range(2):
+                if index == 1:
+                    store.save_setting(
+                        "cpp:params",
+                        json.dumps(
+                            {"hierarchy": "hierarchical", "shard_max_ast_nodes": 2000}
+                        ),
+                    )
+                store.enqueue(
+                    delivery_id=f"poll:{index}:{SHA_A}",
+                    branch="b",
+                    sha=SHA_A,
+                    github_repo=config.github_repo,
+                )
+                task = store.claim()
+                assert task is not None
+                worker._process(task)
+            self.assertEqual(seen, [("flatten", 5000), ("hierarchical", 2000)])
 
     def test_worker_delivers_callback_for_local_task(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 from types import SimpleNamespace
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from auto_perf import logspace
 
@@ -146,6 +148,33 @@ class ExpiryTests(unittest.TestCase):
             self.assertEqual(removed, 0)
             self.assertTrue(keeper.is_dir())
             self.assertTrue(database.is_file())
+
+
+class ExpiryRaceTests(unittest.TestCase):
+    def test_tree_deleted_by_a_parallel_sweep_is_not_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gone = _task_dir(root, "20200101T000000000001")
+            stuck = _task_dir(root, "20200102T000000000002")
+            real_rmtree = shutil.rmtree
+
+            def rmtree(path):
+                # gone: another sweep wins the race and deletes it first.
+                if Path(path) == gone:
+                    real_rmtree(path)
+                    raise FileNotFoundError(path)
+                raise PermissionError(path)
+
+            with mock.patch.object(logspace.shutil, "rmtree", rmtree):
+                removed, errors = logspace.cleanup_expired(
+                    _config(root, retention_days=30)
+                )
+
+            self.assertEqual(removed, 1)
+            self.assertFalse(gone.exists())
+            self.assertTrue(stuck.exists())
+            self.assertEqual(len(errors), 1)
+            self.assertIn(stuck.name, errors[0])
 
 
 if __name__ == "__main__":

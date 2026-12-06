@@ -143,11 +143,13 @@ def _failure(
     started: float,
     output: str = "",
     status: str = "fail",
+    baseline: str = "",
 ) -> dict[str, Any]:
     return {
         "status": status,
         "stage": stage,
         "error": message,
+        "baseline": baseline,
         "branch": task.branch,
         "sha": task.sha,
         "author": task.author,
@@ -239,8 +241,9 @@ _CPP_SNAPSHOT_MAX_BYTES = 256 * 1024 * 1024
 
 def _save_generated_cpp(
     artifacts: _TaskArtifacts,
-    align_out: Path,
+    source: Path,
     module: str,
+    baseline: str = "",
 ) -> None:
     """Persist the generated C++ sources next to the task result.
 
@@ -251,7 +254,6 @@ def _save_generated_cpp(
 
     if artifacts.directory is None:
         return
-    source = align_out / "dev-cpp" / "cpp"
     if not source.is_dir():
         artifacts.errors.append(
             "cpp snapshot skipped: generated C++ directory not found"
@@ -289,6 +291,7 @@ def _save_generated_cpp(
             total += len(data)
         index = {
             "module": module,
+            **({"baseline": baseline} if baseline else {}),
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "total_bytes": total,
             "files": files,
@@ -310,6 +313,10 @@ def _save_generated_cpp(
 def run_task(task: Task, config: Config) -> dict[str, Any]:
     """Build one exact pycircuit SHA and run the complete module matrix."""
 
+    if config.baseline_adapter == "pycircuit":
+        from .program_runner import run_program_task
+
+        return run_program_task(task, config)
     started = time.monotonic()
     artifacts = _TaskArtifacts(config, task)
     if config.baseline_mode != "trace-matrix":
@@ -318,9 +325,10 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
             stage="unsupported-baseline",
             message=(
                 f"baseline {config.baseline!r} uses adapter mode "
-                f"{config.baseline_mode!r}; program-mode adapters are Phase 2"
+                f"{config.baseline_mode!r}; no trace-matrix runner"
             ),
             started=started,
+            baseline=config.baseline,
         )
         result["baseline"] = config.baseline
         return artifacts.finish(result)
@@ -335,6 +343,7 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
             started=started,
             output=exc.output,
             status=exc.status,
+            baseline=config.baseline,
         )
         result["compile_seconds"] = exc.compile_seconds
         result.update(exc.extra)
@@ -368,6 +377,8 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
                 "PYTHON": sys.executable,
                 # Replay build_runner reads PYC_REPLAY_PCH; default on.
                 "PYC_REPLAY_PCH": "1" if config.cpp_pch else "0",
+                # 生成 C++ 的参数（私有 baseline 的 pycc 旗标，JSON）。
+                "PYC_CPP_PARAMS": json.dumps(config.cpp_params, sort_keys=True),
             }
         )
         if task.params:
@@ -463,8 +474,9 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
         matrix_seconds = round(time.monotonic() - matrix_started, 1)
         _save_generated_cpp(
             artifacts,
-            align_out,
+            align_out / "dev-cpp" / "cpp",
             config.baseline_top or _ALIGN_VERILOG_MODULE,
+            config.baseline,
         )
         _attach_failure_details(rows, align_output)
         if not rows:
@@ -479,6 +491,7 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
                 started=started,
                 output=align_output,
                 status="timeout" if align_timeout else "fail",
+                baseline=config.baseline,
             )
             result["compile_seconds"] = compile_seconds
             result["matrix_seconds"] = matrix_seconds
@@ -559,6 +572,7 @@ def run_task(task: Task, config: Config) -> dict[str, Any]:
             "log_tail": log_tail(build_output + "\n" + align_output),
             "pipeline": task.pipeline,
             "baseline": config.baseline,
+            "cpp_params": config.cpp_params,
             **result_extra,
             "area_top": align_top if status == "pass" else "",
         })
