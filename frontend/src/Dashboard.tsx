@@ -96,12 +96,28 @@ export default function Dashboard(props: {
     if (!queue?.available) return out;
     const taken = new Set<string>();
     for (const r of queue.rows ?? []) {
-      if (r.status !== "running" || !r.started_at) continue;
+      if (r.status !== "running") continue;
+      const group = r.group ?? "";
+      if (group) {
+        // 队列行与任务摘要共享 group 键，精确匹配（重启重跑不失配）
+        const byGroup = tasks.filter(
+          (t) => !t.hasResult && !taken.has(t.name) && (t.group ?? "") === group,
+        );
+        if (byGroup.length > 0) {
+          taken.add(byGroup[0].name);
+          out.set(byGroup[0].name, r);
+          continue;
+        }
+        continue;
+      }
+      // 旧数据回退：无 group 键时按 sha8 + 目录时刻窗匹配
+      if (!r.started_at) continue;
       const sha8 = (r.sha ?? "").slice(0, 8);
       const start = Date.parse(r.started_at);
       let best: { name: string; d: number } | null = null;
       for (const t of tasks) {
         if (t.hasResult || taken.has(t.name)) continue;
+        if ((t.group ?? "") === group) continue;
         if ((t.sha8 ?? taskSha8(t.name)) !== sha8) continue;
         if ((t.pipeline ?? taskPipeline(t.name)) !== (r.pipeline ?? "perf")) continue;
         if ((t.baseline ?? taskBaseline(t.name)) !== (r.baseline ?? r.params?.baseline ?? "davinci")) continue;
