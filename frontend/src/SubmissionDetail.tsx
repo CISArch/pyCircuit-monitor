@@ -380,7 +380,7 @@ function LineDetail({
 
   useEffect(() => {
     setDetail(null); setLogPage(null); setPvPick(null);
-    void loadDetail(name);
+    void loadDetail();
   }, [name, loadDetail]);
 
   const loadLog = useCallback(async (page: number | "last", size: number) => {
@@ -399,7 +399,7 @@ function LineDetail({
     if (!selRunning) return;
     const t = setInterval(() => {
       if (document.hidden) return;
-      void loadDetail(name);
+      void loadDetail();
       const st = logPageRef.current;
       if (!st || st.page >= st.totalPages) void loadLog("last", logPageSize);
     }, 5000);
@@ -423,9 +423,6 @@ function LineDetail({
     };
   }, [detail, tasks, detailPipeline]);
 
-  const selStatus: DisplayStatus | undefined = detail
-    ? ((detail.result?.status ?? "running") as DisplayStatus)
-    : undefined;
 
   return (
     <>
@@ -478,7 +475,7 @@ function LineDetail({
                   { title: "模拟周期", dataIndex: "simulated_cycles", align: "right", width: 96, render: (v: number) => fmtNum(v) },
                   {
                     title: "一致性", width: 96, align: "center",
-                    render: (_: unknown, r: Record<string, unknown>) => (r.common_metrics_match
+                    render: (_: unknown, r: ResultRow) => (r.common_metrics_match
                       ? <Tag color="success" variant="outlined">MATCH</Tag>
                       : <Tooltip title={String(r.error ?? "")}><Tag color="error" variant="outlined">{r.error ? "ERROR" : "DIFF"}</Tag></Tooltip>),
                   },
