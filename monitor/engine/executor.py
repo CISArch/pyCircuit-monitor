@@ -389,6 +389,25 @@ def run_task(task: TaskSpec, config: Config) -> dict[str, Any]:
             extra_args = task.params.get("pycc_args") or []
             if extra_args:
                 env["PYC_EXTRA_CPP_ARGS"] = " ".join(extra_args)
+        # 统一选项的 generate.* 落到 cpp 生成参数 JSON；build.cxx 决定对齐编译器。
+        _BOOL_PARAMS = {"pch", "compile_budget", "noinline"}
+        generate = {
+            k[len("PYC_OPT_GENERATE_"):].lower(): v
+            for k, v in (task.options_env or {}).items()
+            if k.startswith("PYC_OPT_GENERATE_")
+        }
+        if generate:
+            cpp_params = dict(config.cpp_params)
+            for key, value in generate.items():
+                cpp_params[key.lower()] = (
+                    str(value).strip().lower() in ("1", "true", "yes")
+                    if key.lower() in _BOOL_PARAMS
+                    else value
+                )
+            env["PYC_CPP_PARAMS"] = json.dumps(cpp_params, sort_keys=True)
+        effective_cxx = (task.options_env or {}).get("PYC_OPT_BUILD_CXX", config.cxx)
+        env["CXX"] = effective_cxx
+        env["AUTO_PERF_CXX"] = effective_cxx
         if config.dump_pass_ir:
             # build_pycircuit_module forwards these to pycc, which writes
             # one IR snapshot per optimization pass under pass-ir/<backend>.
@@ -429,7 +448,7 @@ def run_task(task: TaskSpec, config: Config) -> dict[str, Any]:
                     str(config.drain_cycles),
                     str(config.treg_bits),
                     str(config.matrix_build_jobs),
-                    config.cxx,
+                    env.get("AUTO_PERF_CXX", config.cxx),
                 ],
                 cwd=config.davincioo_root,
                 env=trace_env,

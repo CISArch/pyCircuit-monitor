@@ -11,6 +11,9 @@ services:
       MONITOR_DATA_DIR: /data
       MONITOR_TASKS_DIR: /workspace/auto_perf_logs
       MONITOR_FRONTEND_DIST: /app/frontend/dist
+      # davinci 34-trace 矩阵冷启动超过 2h，放宽预算
+      AUTO_PERF_MATRIX_TIMEOUT_S: "14400"
+      AUTO_PERF_MATRIX_BUILD_JOBS: "16"
       MONITOR_SCHEDULER: "1"
       MONITOR_FEISHU_DRY_RUN: "0"
       MONITOR_FEISHU_BOT: "1"

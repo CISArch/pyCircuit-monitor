@@ -21,10 +21,10 @@ overrides:
       cxx: clang++-21        # 容器内可用的 clang（align 自动 --compiler clang）
     generate:
       logic_depth: 65535
-      hierarchy: hierarchical
+      hierarchy: flatten
       noinline: true
       split: module
-      pch: true
+      pch: false
       compile_budget: false
       shard_threshold_lines: 1000
       shard_threshold_bytes: 4194304
