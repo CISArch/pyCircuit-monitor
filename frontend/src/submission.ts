@@ -31,14 +31,15 @@ export function groupOfTask(t: TaskSummary): string {
   return withGroup.group ?? submissionGroupOf(t.name);
 }
 
-/** 聚合规则：任一分线未完成→运行中；全 pass→PASS；混合→PARTIAL；全败→FAIL；任一超时→TIMEOUT。 */
+/** 聚合规则：未完成→运行中；任一超时→TIMEOUT；全 pass→PASS；全败→FAIL；其余→PARTIAL。 */
 export function aggregateStatus(statuses: DisplayStatus[]): DisplayStatus {
+  if (statuses.length === 0) return "interrupted";
   if (statuses.some((s) => s === "running" || s === "queued")) return "running";
   if (statuses.some((s) => s === "timeout")) return "timeout";
-  if (statuses.length > 0 && statuses.every((s) => s === "pass")) return "pass";
-  if (statuses.some((s) => s === "pass")) return "partial";
-  if (statuses.some((s) => s === "fail")) return "fail";
-  return "interrupted";
+  if (statuses.every((s) => s === "pass")) return "pass";
+  if (statuses.every((s) => s === "fail")) return "fail";
+  if (statuses.every((s) => s === "interrupted")) return "interrupted";
+  return "partial";
 }
 
 const LINE_ORDER: Pipeline[] = ["perf", "mt", "backend"];

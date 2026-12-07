@@ -400,7 +400,7 @@ export interface BaselinesPayload {
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
-    const r = await fetch(url);
+    const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -586,6 +586,8 @@ export function displayStatus(
   runningNames?: Set<string> | null,
 ): DisplayStatus {
   if (t.hasResult && t.status) return t.status as DisplayStatus;
+  // 无 result 但库里有终态（如部署重启被杀后标记 fail），按库里的状态显示。
+  if (t.status === "fail" || t.status === "timeout") return t.status;
   // 队列可用时（runningNames 是 Set，可能为空）它就是权威答案：只有队列里那条
   // running 行对齐到的目录算在跑，其余无 result 的目录一律 interrupted。
   // 同一 SHA 会被重复测多次（多份 task-* 目录），只按 (sha8, pipeline) 匹配会把
