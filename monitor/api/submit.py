@@ -17,7 +17,7 @@ from ..integrations.commands import ParamError, parse_params
 router = APIRouter()
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
-_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._: -]*$")
+_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9./_: -]*$")
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
