@@ -270,7 +270,8 @@ def _snapshot_cpp(
 
 
 def _dump_pass_ir(
-    artifacts: _TaskArtifacts, config: Config, prepared, stage: Path, root: Path
+    artifacts: _TaskArtifacts, config: Config, prepared, stage: Path, root: Path,
+    env: dict[str, str] | None = None,
 ) -> None:
     design = next(iter(sorted(stage.glob("**/device/design.pyc"))), None)
     if design is None:
@@ -285,6 +286,9 @@ def _dump_pass_ir(
         f"--dump-pass-ir-phase={config.dump_pass_ir_phase}",
         f"--dump-pass-ir-max-lines={config.dump_pass_ir_max_lines}",
     ]
+    logic_depth = (env or {}).get("PYC_OPT_LOGIC_DEPTH") or config.cpp_params.get("logic_depth")
+    if logic_depth:
+        command.append(f"--logic-depth={logic_depth}")
     code, output, _ = artifacts.run(
         "program-pass-ir",
         command,
@@ -395,7 +399,7 @@ def run_program_task(task: TaskSpec, config: Config) -> dict[str, Any]:
                 break
         matrix_seconds = round(time.monotonic() - matrix_started, 1)
         _snapshot_cpp(artifacts, config, stage)
-        _dump_pass_ir(artifacts, config, prepared, stage, root)
+        _dump_pass_ir(artifacts, config, prepared, stage, root, env)
         _collect_pass_ir(artifacts, root)
         combined = "\n".join(outputs)
         failed = [
