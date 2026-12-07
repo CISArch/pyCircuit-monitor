@@ -29,4 +29,5 @@ def queue(request: Request, baseline: str | None = None) -> dict:
         {**row, "group": re.sub(r":(mt|backend)$", "", str(row.get("delivery_id") or ""))}
         for row in repo.queue_rows(baseline)
     ]
-    return {"rows": rows, "counts": repo.queue_counts()}
+    # 前端以 available 作为「队列权威」开关；缺失时运行中任务会被误判为已中断。
+    return {"available": True, "rows": rows, "counts": repo.queue_counts()}
