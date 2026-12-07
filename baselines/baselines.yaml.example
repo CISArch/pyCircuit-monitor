@@ -16,7 +16,8 @@ baselines:
     stage_paths: [flows/scripts, flows/tools, designs/rocket, designs/ibex_small, designs/ibex_maxperf, designs/cv32e40p, designs/rv32_benchmarks, pyproject.toml]
     cpp_snapshot: .pycircuit_out/baselines/soc_vn_case/model/device/cpp
     cpp_module: TestSocVn
-    # RV32 bench case 的硬件 DUT 由任务参数 PYC_OPT_CORE 指定（默认 ibex_small；可选 ibex_maxperf/cv32e40p）。
+    # bench case 默认跑 rocket SoC（RV64 镜像，programs/bench）；跑 RV32 核
+    # （ibex_small|ibex_maxperf|cv32e40p）必须显式带任务参数 PYC_OPT_CORE。
     cases:
       - id: dhrystone
         command: ["bash", "flows/scripts/run_soc_vn_case.sh"]
