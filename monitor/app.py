@@ -130,9 +130,11 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
         if path:
             target = (dist / path).resolve()
             if target.is_file() and dist in target.parents:
+                if path == "index.html" or not path.startswith("assets/"):
+                    return FileResponse(target, headers={"Cache-Control": "no-cache"})
                 return FileResponse(target)
         if index.is_file():
-            return FileResponse(index)
+            return FileResponse(index, headers={"Cache-Control": "no-cache"})
         return JSONResponse(
             {
                 "error": "run: npm --prefix frontend run build",
