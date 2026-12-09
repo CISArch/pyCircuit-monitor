@@ -278,10 +278,15 @@ def _dump_pass_ir(
         artifacts.errors.append("pass IR dump skipped: design.pyc not found")
         return
     dump_dir = root / "pass-ir" / "cpp"
+    # Dump through the C++ pipeline so the IR matches the model being timed.
+    emit_dir = root / "pass-ir-emit"
+    emit_dir.mkdir(parents=True, exist_ok=True)
     command = [
         str(prepared.pycc),
         str(design),
-        "--emit=none",
+        "--emit=cpp",
+        "-o",
+        str(emit_dir / "model.cpp"),
         f"--dump-pass-ir={dump_dir}",
         f"--dump-pass-ir-phase={config.dump_pass_ir_phase}",
         f"--dump-pass-ir-max-lines={config.dump_pass_ir_max_lines}",
@@ -296,6 +301,7 @@ def _dump_pass_ir(
         env=os.environ.copy(),
         timeout_s=config.build_timeout_s,
     )
+    shutil.rmtree(emit_dir, ignore_errors=True)
     if code != 0:
         artifacts.errors.append(
             "pass IR dump failed: " + log_tail(output, limit=300)
