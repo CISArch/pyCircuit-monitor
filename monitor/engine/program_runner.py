@@ -16,6 +16,7 @@ import time
 from typing import Any
 
 from .config import Config
+from .consistency import backend_timed_out, classify
 from .prepare import (
     _ERROR_DETAIL_CHARS,
     PrepareFailure,
@@ -113,6 +114,7 @@ def rows_from_results(
             chisel_error = "chisel timeout"
         elif chisel_status != "pass":
             chisel_error = f"chisel status {chisel_status or 'unknown'}"
+    cpp_verdict = str(cpp.get("verdict") or "")
     row: dict[str, Any] = {
         "variant": case_id,
         "trace_name": case_id,
@@ -129,6 +131,7 @@ def rows_from_results(
             else None
         ),
         "common_metrics_match": False,
+        "consistency": "unknown",
         "mismatched_metrics": [],
         "error": "",
         "error_detail": "",
@@ -142,19 +145,32 @@ def rows_from_results(
         "verilator_chisel_completed": chisel.get("completed"),
         "verilator_chisel_timed_out": chisel_timed_out,
         "verilator_chisel_error": chisel_error,
+        "cpp_status": cpp_status,
+        "verilator_status": verilator_status,
+        "cpp_completed": cpp.get("completed"),
+        "verilator_completed": verilator.get("completed"),
+        "cpp_timed_out": backend_timed_out(cpp),
+        "verilator_timed_out": backend_timed_out(verilator),
     }
     if timed_out:
         row["error"] = "program case timed out"
         row["error_detail"] = detail
+        row["consistency"] = classify(row)
         return row
     if not cpp:
         row["error"] = "no cpp AUTO_PERF_RESULT line"
+        row["error_detail"] = detail
+    elif row["cpp_timed_out"]:
+        row["error"] = "cpp timeout" + (f" ({cpp_verdict})" if cpp_verdict else "")
         row["error_detail"] = detail
     elif cpp_status != "pass":
         row["error"] = f"cpp status {cpp_status or 'unknown'}"
         row["error_detail"] = detail
     if not verilator:
         row["verilator_error"] = "no verilator AUTO_PERF_RESULT line"
+        row["verilator_error_detail"] = detail
+    elif row["verilator_timed_out"]:
+        row["verilator_error"] = "verilator timeout"
         row["verilator_error_detail"] = detail
     elif verilator_status != "pass":
         row["verilator_error"] = (
@@ -185,6 +201,7 @@ def rows_from_results(
     ):
         row["mismatched_metrics"] = ["cycles"]
     row["common_metrics_match"] = matched
+    row["consistency"] = classify(row)
     return row
 
 
@@ -193,6 +210,7 @@ def _skipped_row(case_id: str) -> dict[str, Any]:
         "variant": case_id,
         "trace_name": case_id,
         "common_metrics_match": False,
+        "consistency": "timeout",
         "mismatched_metrics": [],
         "error": "not run: timed out",
         "error_detail": "",
