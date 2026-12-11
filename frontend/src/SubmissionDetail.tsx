@@ -39,6 +39,25 @@ export const PipelineTag = ({ p }: { p?: Pipeline | null }) => {
 const mtTierLabel = (t: number | null | undefined) =>
   t == null ? "—" : t === 0 ? "auto" : `${t}`;
 
+/** 行级一致性徽章：预算耗尽超时单独显示 TIMEOUT，不与功能失败混用 ERROR。 */
+function ConsistencyTag({ row }: { row: ResultRow }) {
+  const kind = row.consistency ?? (row.common_metrics_match ? "match" : row.error ? "error" : "diff");
+  if (kind === "match") return <Tag color="success" variant="outlined">MATCH</Tag>;
+  if (kind === "timeout") {
+    return (
+      <Tooltip title={`${row.error || row.verilator_error || "budget exhausted"}：后端未在预算内跑完，未比较 cycles`}>
+        <Tag color="warning" variant="outlined">TIMEOUT</Tag>
+      </Tooltip>
+    );
+  }
+  if (kind === "diff") return <Tag variant="outlined">DIFF</Tag>;
+  return (
+    <Tooltip title={String(row.error || row.verilator_error || "")}>
+      <Tag color="error" variant="outlined">ERROR</Tag>
+    </Tooltip>
+  );
+}
+
 function runStatusTag(s?: string | null) {
   const map: Record<string, { label: string; color: string }> = {
     pass: { label: "PASS", color: "success" },
@@ -490,12 +509,22 @@ function LineDetail({
                   { title: "cycle/s", dataIndex: "cycles_per_s", align: "right", width: 110, render: (v: number) => (v > 0 ? fmtNum(v) : "—") },
                   { title: "Verilator cycle/s", dataIndex: "verilator_cycles_per_s", align: "right", width: 140, render: (v: number) => (v > 0 ? fmtNum(v) : "—") },
                   { title: "P/V", dataIndex: "pycircuit_to_verilator_ratio", align: "right", width: 80, render: (v: number) => (v > 0 ? v.toFixed(3) : "—") },
-                  { title: "模拟周期", dataIndex: "simulated_cycles", align: "right", width: 96, render: (v: number) => fmtNum(v) },
+                  {
+                    title: "模拟周期", dataIndex: "simulated_cycles", align: "right", width: 132,
+                    render: (v: number, r: ResultRow) => (v == null ? "—" : (
+                      <Tooltip title={r.cpp_completed === false ? "C++ 后端预算耗尽，模拟周期只是部分运行值（completed=false）" : undefined}>
+                        <span>
+                          {fmtNum(v)}
+                          {r.cpp_completed === false && (
+                            <Typography.Text type="secondary" style={{ fontSize: 11 }}> (partial)</Typography.Text>
+                          )}
+                        </span>
+                      </Tooltip>
+                    )),
+                  },
                   {
                     title: "一致性", width: 96, align: "center",
-                    render: (_: unknown, r: ResultRow) => (r.common_metrics_match
-                      ? <Tag color="success" variant="outlined">MATCH</Tag>
-                      : <Tooltip title={String(r.error ?? "")}><Tag color="error" variant="outlined">{r.error ? "ERROR" : "DIFF"}</Tag></Tooltip>),
+                    render: (_: unknown, r: ResultRow) => <ConsistencyTag row={r} />,
                   },
                 ]}
               />

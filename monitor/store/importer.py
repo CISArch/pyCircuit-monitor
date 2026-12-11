@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sqlite3
 
+from ..engine.consistency import classify
 from ..settings import Settings
 from .repo import Repo
 
@@ -54,6 +55,7 @@ def case_from_row(row: dict) -> dict:
     cycles_cpp = row.get("simulated_cycles")
     cycles_rtl = row.get("verilator_simulated_cycles")
     match = row.get("common_metrics_match")
+    kind = classify(row)
     metrics = []
     if cycles_cpp is not None or cycles_rtl is not None:
         metrics.append(
@@ -68,13 +70,15 @@ def case_from_row(row: dict) -> dict:
         "id": str(row.get("trace_name") or row.get("variant") or "case"),
         "group": "",
         "label": str(row.get("variant") or ""),
-        "status": "pass" if match else "fail",
+        "status": "pass" if match else ("timeout" if kind == "timeout" else "fail"),
         "match": bool(match),
         "error": str(row.get("error") or ""),
         "error_detail": str(row.get("error_detail") or ""),
         "backends": {
             "cpp": {
-                "status": "fail" if row.get("error") else "pass",
+                "status": str(
+                    row.get("cpp_status") or ("fail" if row.get("error") else "pass")
+                ),
                 "cycles": cycles_cpp,
                 "seconds": row.get("sim_wall_time_s"),
                 "cycles_per_s": row.get("cycles_per_s"),
@@ -83,7 +87,10 @@ def case_from_row(row: dict) -> dict:
                 "error_detail": str(row.get("error_detail") or ""),
             },
             "verilator": {
-                "status": "fail" if row.get("verilator_error") else "pass",
+                "status": str(
+                    row.get("verilator_status")
+                    or ("fail" if row.get("verilator_error") else "pass")
+                ),
                 "cycles": cycles_rtl,
                 "seconds": row.get("verilator_sim_wall_time_s"),
                 "cycles_per_s": row.get("verilator_cycles_per_s"),

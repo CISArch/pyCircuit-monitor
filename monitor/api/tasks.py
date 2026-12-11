@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from ..engine.consistency import classify, cpp_partial
 from ..settings import Settings
 from ..store.repo import Repo
 
@@ -56,6 +57,21 @@ def result_of(task: dict[str, Any]) -> dict[str, Any] | None:
 def rows_of(result: dict[str, Any] | None) -> list[Any]:
     rows = (result or {}).get("rows")
     return rows if isinstance(rows, list) else []
+
+
+def rows_with_consistency(rows: list[Any]) -> list[Any]:
+    """Tag rows with their consistency class; legacy rows carry no flag."""
+
+    tagged: list[Any] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            tagged.append(row)
+            continue
+        item = {**row, "consistency": classify(row)}
+        if "cpp_completed" not in item and cpp_partial(item):
+            item["cpp_completed"] = False
+        tagged.append(item)
+    return tagged
 
 
 def as_number(value: Any) -> float | None:
@@ -382,6 +398,9 @@ def get_task(task_id: str, request: Request):
         return error(404, "not_found", "unknown task")
 
     result = result_of(task)
+    rows = rows_with_consistency(rows_of(result))
+    if result is not None:
+        result = {**result, "rows": rows}
     directory = task_directory(settings, task)
     summary = summarize(task, settings)
     log_size, log_mtime = _log_stat(directory)
@@ -404,7 +423,7 @@ def get_task(task_id: str, request: Request):
         "ts": task_ts(task),
         "result": result,
         "summary": summary if result is not None else None,
-        "rows": rows_of(result),
+        "rows": rows,
         "logTail": log_tail,
         "logSize": log_size,
         "logMtime": log_mtime,
@@ -448,7 +467,7 @@ def _case_row(case: dict[str, Any]) -> dict[str, Any]:
     cpp_cps = as_number(cpp.get("cycles_per_s"))
     rtl_cps = as_number(rtl.get("cycles_per_s"))
     ratio = cpp_cps / rtl_cps if cpp_cps and rtl_cps else None
-    return {
+    row = {
         "variant": case.get("label") or case.get("id") or "",
         "trace_name": case.get("id") or "",
         "record_count": record_count if isinstance(record_count, int) else 0,
@@ -461,7 +480,10 @@ def _case_row(case: dict[str, Any]) -> dict[str, Any]:
         "pycircuit_to_verilator_ratio": ratio,
         "common_metrics_match": case.get("match") is True,
         "error": case.get("error") or "",
+        "verilator_error": (rtl or {}).get("error") or "",
     }
+    row["consistency"] = classify(row)
+    return row
 
 
 @router.get("/tasks/{task_id}/cases")
