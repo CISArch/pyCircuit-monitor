@@ -209,7 +209,7 @@ def _stage_baseline(config: Config, root: Path) -> Path:
     return stage
 
 
-def _program_env(config: Config, prepared, case) -> dict[str, str]:
+def _program_env(config: Config, prepared, case, root: Path) -> dict[str, str]:
     env = os.environ.copy()
     env.update(
         {
@@ -225,6 +225,11 @@ def _program_env(config: Config, prepared, case) -> dict[str, str]:
             "PYC_REPLAY_PCH": "1" if config.cpp_pch else "0",
         }
     )
+    if config.dump_pass_ir:
+        # pycc writes one IR snapshot per pass under <PYC_DUMP_PASS_IR>/<backend>.
+        env["PYC_DUMP_PASS_IR"] = str(root / "pass-ir")
+        env["PYC_DUMP_PASS_IR_PHASE"] = config.dump_pass_ir_phase
+        env["PYC_DUMP_PASS_IR_MAX_LINES"] = str(config.dump_pass_ir_max_lines)
     if config.riscv_gcc:
         env["RISCV_GCC"] = config.riscv_gcc
     env.update({str(key): str(value) for key, value in case.env.items()})
@@ -379,7 +384,7 @@ def run_program_task(task: TaskSpec, config: Config) -> dict[str, Any]:
                     - (time.monotonic() - matrix_started)
                 ),
             )
-            env = _program_env(config, prepared, case)
+            env = _program_env(config, prepared, case, root)
             _apply_task_params(env, task)
             code, output, case_timed_out = artifacts.run(
                 f"program-case:{case.id}",
