@@ -33,11 +33,14 @@ services:
       http_proxy: http://192.168.0.100:17897
       https_proxy: http://192.168.0.100:17897
       NO_PROXY: localhost,127.0.0.1,feishu.cn,open.feishu.cn,.feishu.cn,*.feishu.cn
+      FIRTOOL: /opt/firtool/bin/firtool
+      ROCKET_FIR: /opt/prebuilt/TestHarness.fir
+      PYC_FESVR_INC: /opt/fesvr/include
+      PYC_FESVR_LIBDIR: /opt/fesvr/lib
     volumes:
       - ${MONITOR_STATE_DIR:-/home/lidongzhe/.local/state/auto-perf/monitor}:/data
       - ${WORKSPACE_DIR:-/home/lidongzhe/pycircuit-workspace}/auto_perf_logs:/workspace/auto_perf_logs
-      - ../baselines/baselines.yaml:/app/baselines/baselines.yaml:ro
-      - ../baselines/options.yaml:/app/baselines/options.yaml:ro
+      - ../baselines:/app/baselines:ro
       - ../baselines/pyCircuitBaseline:/app/baselines/pyCircuitBaseline:ro
       - ../baselines/DavinciBaseLine:/app/baselines/DavinciBaseLine:ro
       - /home/lidongzhe/.cache/auto-perf/ccache:/home/ubuntu/.cache/auto-perf/ccache

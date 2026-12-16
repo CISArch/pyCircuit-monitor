@@ -12,18 +12,32 @@ baselines:
     visibility: public
     root: pyCircuitBaseline
     mode: program
-    top: TestSocVn
-    stage_paths: [flows/scripts, flows/tools, designs/rocket, designs/ibex_small, designs/ibex_maxperf, designs/cv32e40p, designs/rv32_benchmarks, pyproject.toml]
-    cpp_snapshot: .pycircuit_out/baselines/soc_vn_case/model/device/cpp
-    cpp_module: TestSocVn
-    # bench case 默认跑 rocket SoC（RV64 镜像，programs/bench）；跑 RV32 核
-    # （ibex_small|ibex_maxperf|cv32e40p）必须显式带任务参数 PYC_OPT_CORE。
+    top: TestHarness
+    stage_paths: [flows/scripts, flows/tools, designs/rocket, designs/rocket_hand, designs/ibex_small, designs/ibex_maxperf, designs/cv32e40p, designs/rv32_benchmarks, third_party, pyproject.toml]
+    cpp_snapshot: .pycircuit_out/rocket/bench/model/device/cpp
+    cpp_module: TestHarness
+    # 六条 case 跑 fir2pyc 生成的 Rocket TestHarness：全部走 bench 变体
+    # （MMIO 哨兵判停；dhrystone 由程序自身写哨兵）。
     cases:
       - id: dhrystone
-        command: ["bash", "flows/scripts/run_soc_vn_case.sh"]
-        env: { DHRY_RUNS: "1000" }
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "dhrystone"]
         timeout_s: 3600
-    description: "pyCircuitBaseline · rocketchip soc_vn（RV64IMA，Dhrystone 双后端）"
+      - id: coremark
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "coremark"]
+        timeout_s: 7200
+      - id: mm
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "mm"]
+        timeout_s: 7200
+      - id: multiply
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "multiply"]
+        timeout_s: 7200
+      - id: qsort
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "qsort"]
+        timeout_s: 7200
+      - id: median
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "median"]
+        timeout_s: 7200
+    description: "pyCircuitBaseline · fir2pyc 生成 Rocket TestHarness 六 case 双后端（60s/后端预算）"
 
   davinci:
     adapter: davinci
