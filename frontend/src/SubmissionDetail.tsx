@@ -489,6 +489,11 @@ function LineDetail({
                   { title: "用例 / trace", dataIndex: "trace_name", ellipsis: true, render: (v: string) => v.replace(/\.pto\.trace$/, "") },
                   { title: "cycle/s", dataIndex: "cycles_per_s", align: "right", width: 110, render: (v: number) => (v > 0 ? fmtNum(v) : "—") },
                   { title: "Verilator cycle/s", dataIndex: "verilator_cycles_per_s", align: "right", width: 140, render: (v: number) => (v > 0 ? fmtNum(v) : "—") },
+                  {
+                    title: "Chisel→Verilator cycle/s", dataIndex: "verilator_chisel_cycles_per_s", align: "right", width: 176,
+                    render: (v: number | null | undefined, r: ResultRow) => (v != null && v > 0 ? fmtNum(v)
+                      : r.verilator_chisel_error ? <Tooltip title={r.verilator_chisel_error}><span>—</span></Tooltip> : "—"),
+                  },
                   { title: "P/V", dataIndex: "pycircuit_to_verilator_ratio", align: "right", width: 80, render: (v: number) => (v > 0 ? v.toFixed(3) : "—") },
                   { title: "模拟周期", dataIndex: "simulated_cycles", align: "right", width: 96, render: (v: number) => fmtNum(v) },
                   {

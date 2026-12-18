@@ -17,27 +17,28 @@ baselines:
     cpp_snapshot: .pycircuit_out/rocket/bench/model/device/cpp
     cpp_module: TestHarness
     # 六条 case 跑 fir2pyc 生成的 Rocket TestHarness：全部走 bench 变体
-    # （MMIO 哨兵判停；dhrystone 由程序自身写哨兵）。
+    # （MMIO 哨兵判停；dhrystone 由程序自身写哨兵）；--with-chisel 追加
+    # Chisel/firtool Verilator 参考后端，其 cycle/s 仅并列展示、不参与对拍。
     cases:
       - id: dhrystone
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "dhrystone"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "dhrystone", "--with-chisel"]
         timeout_s: 3600
       - id: coremark
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "coremark"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "coremark", "--with-chisel"]
         timeout_s: 7200
       - id: mm
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "mm"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "mm", "--with-chisel"]
         timeout_s: 7200
       - id: multiply
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "multiply"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "multiply", "--with-chisel"]
         timeout_s: 7200
       - id: qsort
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "qsort"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "qsort", "--with-chisel"]
         timeout_s: 7200
       - id: median
-        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "median"]
+        command: ["bash", "flows/scripts/run_rocket_bench_case.sh", "--bench", "median", "--with-chisel"]
         timeout_s: 7200
-    description: "pyCircuitBaseline · fir2pyc 生成 Rocket TestHarness 六 case 双后端（60s/后端预算）"
+    description: "pyCircuitBaseline · fir2pyc 生成 Rocket TestHarness 六 case 双后端 + Chisel 参考吞吐（60s/后端预算）"
 
   davinci:
     adapter: davinci

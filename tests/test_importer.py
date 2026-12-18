@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from monitor.settings import Settings
-from monitor.store.importer import import_legacy
+from monitor.store.importer import case_from_row, import_legacy
 from monitor.store.repo import Repo
 
 
@@ -87,3 +87,28 @@ def test_import_refs_from_legacy_state_db(tmp_path: Path) -> None:
     report = import_legacy(settings)
     assert report.refs == 1
     assert Repo(settings.state_db).list_refs()[0]["branch"] == "main"
+
+
+def test_case_from_row_keeps_optional_chisel_backend() -> None:
+    base = {
+        "variant": "median",
+        "trace_name": "median",
+        "simulated_cycles": 10,
+        "verilator_simulated_cycles": 10,
+        "common_metrics_match": True,
+        "cycles_per_s": 100.0,
+        "verilator_cycles_per_s": 90.0,
+    }
+    legacy = case_from_row(base)
+    assert "verilator_chisel" not in legacy["backends"]
+    case = case_from_row(
+        {
+            **base,
+            "verilator_chisel_cycles_per_s": 80.0,
+            "verilator_chisel_simulated_cycles": 10,
+            "verilator_chisel_status": "pass",
+        }
+    )
+    chisel = case["backends"]["verilator_chisel"]
+    assert chisel["status"] == "pass"
+    assert chisel["cycles_per_s"] == 80.0

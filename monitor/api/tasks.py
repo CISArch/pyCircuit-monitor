@@ -441,6 +441,7 @@ def _case_row(case: dict[str, Any]) -> dict[str, Any]:
     backends = case.get("backends") or {}
     cpp = backends.get("cpp") or {}
     rtl = backends.get("verilator") or {}
+    chisel = backends.get("verilator_chisel") or {}
     extra = cpp.get("extra") if isinstance(cpp.get("extra"), dict) else {}
     record_count = extra.get("record_count")
     if record_count is None:
@@ -458,6 +459,9 @@ def _case_row(case: dict[str, Any]) -> dict[str, Any]:
         "cycles_per_s": cpp.get("cycles_per_s"),
         "verilator_cycles_per_s": rtl.get("cycles_per_s"),
         "verilator_sim_wall_time_s": rtl.get("seconds"),
+        "verilator_chisel_simulated_cycles": chisel.get("cycles"),
+        "verilator_chisel_cycles_per_s": chisel.get("cycles_per_s"),
+        "verilator_chisel_error": chisel.get("error") or "",
         "pycircuit_to_verilator_ratio": ratio,
         "common_metrics_match": case.get("match") is True,
         "error": case.get("error") or "",

@@ -32,7 +32,7 @@ from .task import TaskSpec
 
 
 RESULT_PREFIX = "AUTO_PERF_RESULT "
-_BACKENDS = ("cpp", "verilator")
+_BACKENDS = ("cpp", "verilator", "verilator_chisel")
 _STAGE_IGNORE = shutil.ignore_patterns(
     ".git",
     "__pycache__",
@@ -86,19 +86,33 @@ def rows_from_results(
     timed_out: bool,
     output: str,
 ) -> dict[str, Any]:
-    """Pair one case's cpp/verilator results into a trace-matrix-shaped row."""
+    """Pair one case's results into a trace-matrix-shaped row."""
 
     detail = output[-_ERROR_DETAIL_CHARS:]
     cpp = results.get("cpp") or {}
     verilator = results.get("verilator") or {}
+    chisel = results.get("verilator_chisel") or {}
     cpp_status = str(cpp.get("status") or "")
     verilator_status = str(verilator.get("status") or "")
+    chisel_status = str(chisel.get("status") or "")
     cpp_cycles = _as_int(cpp.get("cycles"))
     verilator_cycles = _as_int(verilator.get("cycles"))
+    chisel_cycles = _as_int(chisel.get("cycles"))
     cpp_seconds = _as_float(cpp.get("seconds"))
     verilator_seconds = _as_float(verilator.get("seconds"))
+    chisel_seconds = _as_float(chisel.get("seconds"))
     cpp_rate = _as_float(cpp.get("cycles_per_s"))
     verilator_rate = _as_float(verilator.get("cycles_per_s"))
+    chisel_rate = _as_float(chisel.get("cycles_per_s"))
+    chisel_timed_out = chisel_status == "timeout" or (
+        str(chisel.get("verdict") or "").strip().lower() == "budget_exhausted"
+    )
+    chisel_error = ""
+    if chisel:
+        if chisel_timed_out:
+            chisel_error = "chisel timeout"
+        elif chisel_status != "pass":
+            chisel_error = f"chisel status {chisel_status or 'unknown'}"
     row: dict[str, Any] = {
         "variant": case_id,
         "trace_name": case_id,
@@ -120,6 +134,14 @@ def rows_from_results(
         "error_detail": "",
         "verilator_error": "",
         "verilator_error_detail": "",
+        # Chisel/firtool Verilator reference: shown alongside, never compared.
+        "verilator_chisel_simulated_cycles": chisel_cycles,
+        "verilator_chisel_sim_wall_time_s": chisel_seconds,
+        "verilator_chisel_cycles_per_s": chisel_rate,
+        "verilator_chisel_status": chisel_status,
+        "verilator_chisel_completed": chisel.get("completed"),
+        "verilator_chisel_timed_out": chisel_timed_out,
+        "verilator_chisel_error": chisel_error,
     }
     if timed_out:
         row["error"] = "program case timed out"
@@ -139,7 +161,12 @@ def rows_from_results(
             f"verilator status {verilator_status or 'unknown'}"
         )
         row["verilator_error_detail"] = detail
-    if exit_code != 0 and not row["error"] and not row["verilator_error"]:
+    if (
+        exit_code != 0
+        and not row["error"]
+        and not row["verilator_error"]
+        and not chisel_error
+    ):
         row["error"] = f"case exited with code {exit_code}"
         row["error_detail"] = detail
     matched = (

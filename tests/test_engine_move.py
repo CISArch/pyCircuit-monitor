@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from monitor.engine import prepare
 from monitor.engine.executor import _rates_from_elapsed
-from monitor.engine.program_runner import parse_result_lines
+from monitor.engine.program_runner import parse_result_lines, rows_from_results
 from monitor.engine.task import TaskSpec
 
 
@@ -33,14 +33,67 @@ def test_parse_result_lines() -> None:
             "noise line",
             'AUTO_PERF_RESULT {"backend": "cpp", "cycles": 2}',
             'AUTO_PERF_RESULT {"backend": "verilator", "cycles": 3}',
+            'AUTO_PERF_RESULT {"backend": "verilator_chisel", "cycles": 4}',
             'AUTO_PERF_RESULT {"backend": "other", "cycles": 4}',
             "AUTO_PERF_RESULT not-json",
         ]
     )
     parsed = parse_result_lines(output)
-    assert set(parsed) == {"cpp", "verilator"}
+    assert set(parsed) == {"cpp", "verilator", "verilator_chisel"}
     assert parsed["cpp"]["cycles"] == 2
     assert parsed["verilator"]["cycles"] == 3
+    assert parsed["verilator_chisel"]["cycles"] == 4
+
+
+def _backend(**overrides):
+    payload = {
+        "status": "pass",
+        "cycles": 1000,
+        "seconds": 1.0,
+        "cycles_per_s": 1000.0,
+        "verdict": "ok",
+        "completed": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _row(results, **options):
+    args = {"exit_code": 0, "timed_out": False, "output": ""}
+    args.update(options)
+    return rows_from_results("dhrystone", results, **args)
+
+
+def test_chisel_backend_is_shown_without_comparison():
+    row = _row(
+        {
+            "cpp": _backend(),
+            "verilator": _backend(),
+            "verilator_chisel": _backend(cycles=1200, cycles_per_s=800.0),
+        }
+    )
+    assert row["common_metrics_match"] is True
+    assert row["mismatched_metrics"] == []
+    assert row["verilator_chisel_cycles_per_s"] == 800.0
+    assert row["verilator_chisel_simulated_cycles"] == 1200
+    assert row["verilator_chisel_status"] == "pass"
+    assert row["verilator_chisel_error"] == ""
+
+
+def test_chisel_failure_does_not_fail_row():
+    row = _row(
+        {
+            "cpp": _backend(),
+            "verilator": _backend(),
+            "verilator_chisel": _backend(
+                status="fail", cycles=None, seconds=None, cycles_per_s=None
+            ),
+        },
+        exit_code=1,
+    )
+    assert row["error"] == ""
+    assert row["common_metrics_match"] is True
+    assert row["verilator_chisel_error"] == "chisel status fail"
 
 
 class _Recorder:

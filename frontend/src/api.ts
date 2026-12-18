@@ -143,6 +143,10 @@ export interface ResultRow {
   cycles_per_s: number;
   verilator_cycles_per_s: number;
   verilator_sim_wall_time_s: number;
+  /** Chisel/firtool Verilator 参考后端（仅并列展示，不参与一致性判断） */
+  verilator_chisel_cycles_per_s?: number | null;
+  verilator_chisel_simulated_cycles?: number | null;
+  verilator_chisel_error?: string;
   pycircuit_to_verilator_ratio: number;
   common_metrics_match: boolean;
   error: string;

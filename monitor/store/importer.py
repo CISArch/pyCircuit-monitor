@@ -64,6 +64,38 @@ def case_from_row(row: dict) -> dict:
                 "match": cycles_cpp == cycles_rtl,
             }
         )
+    backends = {
+        "cpp": {
+            "status": "fail" if row.get("error") else "pass",
+            "cycles": cycles_cpp,
+            "seconds": row.get("sim_wall_time_s"),
+            "cycles_per_s": row.get("cycles_per_s"),
+            "extra": {"instructions": row.get("record_count")},
+            "error": str(row.get("error") or ""),
+            "error_detail": str(row.get("error_detail") or ""),
+        },
+        "verilator": {
+            "status": "fail" if row.get("verilator_error") else "pass",
+            "cycles": cycles_rtl,
+            "seconds": row.get("verilator_sim_wall_time_s"),
+            "cycles_per_s": row.get("verilator_cycles_per_s"),
+            "extra": {},
+            "error": str(row.get("verilator_error") or ""),
+            "error_detail": str(row.get("verilator_error_detail") or ""),
+        },
+    }
+    chisel_status = str(row.get("verilator_chisel_status") or "")
+    chisel_error = str(row.get("verilator_chisel_error") or "")
+    if chisel_status or chisel_error or row.get("verilator_chisel_cycles_per_s") is not None:
+        backends["verilator_chisel"] = {
+            "status": chisel_status or ("fail" if chisel_error else "pass"),
+            "cycles": row.get("verilator_chisel_simulated_cycles"),
+            "seconds": row.get("verilator_chisel_sim_wall_time_s"),
+            "cycles_per_s": row.get("verilator_chisel_cycles_per_s"),
+            "extra": {},
+            "error": chisel_error,
+            "error_detail": "",
+        }
     return {
         "id": str(row.get("trace_name") or row.get("variant") or "case"),
         "group": "",
@@ -72,26 +104,7 @@ def case_from_row(row: dict) -> dict:
         "match": bool(match),
         "error": str(row.get("error") or ""),
         "error_detail": str(row.get("error_detail") or ""),
-        "backends": {
-            "cpp": {
-                "status": "fail" if row.get("error") else "pass",
-                "cycles": cycles_cpp,
-                "seconds": row.get("sim_wall_time_s"),
-                "cycles_per_s": row.get("cycles_per_s"),
-                "extra": {"instructions": row.get("record_count")},
-                "error": str(row.get("error") or ""),
-                "error_detail": str(row.get("error_detail") or ""),
-            },
-            "verilator": {
-                "status": "fail" if row.get("verilator_error") else "pass",
-                "cycles": cycles_rtl,
-                "seconds": row.get("verilator_sim_wall_time_s"),
-                "cycles_per_s": row.get("verilator_cycles_per_s"),
-                "extra": {},
-                "error": str(row.get("verilator_error") or ""),
-                "error_detail": str(row.get("verilator_error_detail") or ""),
-            },
-        },
+        "backends": backends,
         "metrics": metrics,
     }
 

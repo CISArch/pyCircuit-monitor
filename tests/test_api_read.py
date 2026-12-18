@@ -42,6 +42,10 @@ def _rows() -> list[dict]:
             "cycles_per_s": 1000.0,
             "verilator_cycles_per_s": 500.0,
             "verilator_sim_wall_time_s": 2.0,
+            "verilator_chisel_cycles_per_s": 400.0,
+            "verilator_chisel_simulated_cycles": 900,
+            "verilator_chisel_status": "pass",
+            "verilator_chisel_error": "",
             "pycircuit_to_verilator_ratio": 2.0,
             "common_metrics_match": True,
             "error": "",
@@ -84,6 +88,12 @@ def _cases() -> list[dict]:
                     "cycles": 2000,
                     "seconds": 2.0,
                     "cycles_per_s": 500.0,
+                },
+                "verilator_chisel": {
+                    "status": "pass",
+                    "cycles": 900,
+                    "seconds": 1.5,
+                    "cycles_per_s": 400.0,
                 },
             },
             "metrics": [{"name": "cycles", "cpp": 1000, "rtl": 2000, "match": False}],
@@ -267,6 +277,7 @@ def test_task_detail(api) -> None:
     assert body["ts"] == "2026-12-04T01:02:03Z"
     assert len(body["rows"]) == 2
     assert body["result"]["rows"][0]["trace_name"] == "trace_a"
+    assert body["result"]["rows"][0]["verilator_chisel_cycles_per_s"] == 400.0
     assert body["summary"]["gmPV"] == pytest.approx(2.0)
     assert body["params"] == {"pycc_args": ["-O2"], "env": {"A": "1"}}
     assert body["baseline"] == "rocket"
@@ -310,6 +321,7 @@ def test_cases_normalized_and_rows(api) -> None:
     assert body["rows"][0]["trace_name"] == "trace_a"
     assert body["rows"][0]["common_metrics_match"] is True
     assert body["rows"][0]["pycircuit_to_verilator_ratio"] == pytest.approx(2.0)
+    assert body["rows"][0]["verilator_chisel_cycles_per_s"] == 400.0
     assert body["rows"][0]["record_count"] == 10
 
 
