@@ -1,11 +1,26 @@
 # baselines/ —— 测试基准数据树与统一调用入口
 
-本目录收纳两个测试基准（monitor 仓库的子目录，不入 git，见 `.gitignore`）：
+本目录收纳测试基准（两棵数据树为 monitor 仓库的子目录，不入 git，见 `.gitignore`；`rocket-essent/` 入库）：
 
 | 目录 | 内容 | 来源 |
 |---|---|---|
 | `pyCircuitBaseline/` | 公开 CPU baseline 库（rocketchip soc_vn + Ibex/CV32 + RV32 五基准） | `git clone` 独立仓库（registry id: `rocket`） |
 | `DavinciBaseLine/` | 私有 baseline 数据树（模型 / traces / 对拍脚本） | 手工放置（registry id: `davinci`） |
+| `rocket-essent/` | 入库的小目录（非数据树）：ESSENT 论文 demo 的 Rocket 设计（rocket-chip `3aa01f8`，FIRRTL 1.1.0），复用 `pyCircuitBaseline` 的 fir2pyc 流水线跑同样六个软件负载 | 本仓库（registry id: `rocket-essent`，与 `rocket`、`davinci` 并列） |
+
+## rocket-essent：ESSENT 同款设计
+
+与 `rocket`、`davinci` 并列的第三个 baseline：设计取自 ESSENT 论文 demo（`ucsc-vama/essent-rocket-demo`），
+rocket-chip `3aa01f8`、Chisel 3.5.6、FIRRTL 1.1.0（`rocket` 用的是 052ab7b / Chisel 6.7.0 / FIRRTL 3.3.0，二者不是同一份设计）。
+
+- **FIR 一个字节不改**：`ROCKET_ESSENT_FIR` 指向 ESSENT demo 生成的 `freechips.rocketchip.system.DefaultConfig.fir`，sha256 由
+  `rocket-essent/spec.json` 校验。
+- **复用原流水线**：`rocket-essent/run_case.sh` 只设置 `ROCKET_FIR`（覆盖 `monitor.env` 里指向基线 FIR 的全局值）与
+  `ROCKET_SPEC`，然后调 `pyCircuitBaseline/flows/scripts/run_rocket_bench_case.sh`；driver、Verilator tb、镜像与 `rocket` 完全相同。
+- **依赖的上游改动**（须先于本仓 bump 推送）：`CISArch/fir2pyc` 把字面量下标的 `firrtl.subaccess` 折成 `subindex`（否则 1.x FIR 报
+  `bad index [0] at sectored_entries[0].valid`）；`pyCircuitBaseline` 的 `rocket_bench_fir` 同时认 `0h…` 与 `"h…"` 两种字面量写法，并新增
+  `ROCKET_SPEC` 覆盖项。
+- 不带 `--with-chisel`：1.1.0 FIR 不走 firtool 的 Chisel 参考后端。
 
 ## 配置文件
 

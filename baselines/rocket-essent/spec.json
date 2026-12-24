@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "name": "rocketchip-essent",
+  "top": "TestHarness",
+  "language": "pyc",
+  "source": {
+    "kind": "chisel-firrtl",
+    "demo": "ucsc-vama/essent-rocket-demo@1b00277",
+    "upstream": "chipsalliance/rocket-chip@3aa01f8d0972e2a1f2acefcd9e069eaec65a8c13",
+    "upstreamTag": "v1.6-108-g3aa01f8d0",
+    "chisel": "3.5.6",
+    "upstreamConfig": "freechips.rocketchip.system.DefaultConfig",
+    "upstreamTop": "freechips.rocketchip.system.TestHarness",
+    "generateCommand": "cd rocket-chip/emulator && RISCV=<riscv-local> make generated-src/freechips.rocketchip.system.DefaultConfig.fir",
+    "firEnv": "ROCKET_ESSENT_FIR",
+    "note": "与 ESSENT 论文 demo 使用同一份 .fir（FIRRTL 1.1.0），不经任何文本预处理。"
+  },
+  "expected": {
+    "firrtlVersion": "1.1.0",
+    "firSha256": "0c0bb4dc6432fb8d14aababd4679fd65737df87c93ccc3d2eadb7923f6d91f75",
+    "firBytes": 22908021,
+    "firLines": 275367,
+    "modules": 553,
+    "extmodules": {
+      "SimDTM": 1,
+      "EICG_wrapper": 1,
+      "plusarg_reader": 73
+    }
+  },
+  "fir2pyc": {
+    "module": "src.fir2pyc.cli",
+    "subcommand": "emit",
+    "firtoolVersion": "1.62.0",
+    "circtVersion": "1.62.0",
+    "firtoolEnv": "FIRTOOL",
+    "note": "firtool 仅用于 emit 内部把 .fir 转 FIRRTL 方言 MLIR；上游 elaborate 不经过 firtool。 FIRRTL 1.1.0 的常量下标 subaccess 由 fir2pyc 折成 subindex（CISArch/fir2pyc ldz/feat/const-subaccess-fold）。",
+    "commonParams": {
+      "--top": "TestHarness",
+      "--mem-reg-bank-cap": 64
+    },
+    "variants": {
+      "bench": {
+        "description": "跑基准/直通内存的变体：DTM 不需要，SimDTM 以常量桩取代，顶层不含调试端口；BootROM 位于 0x10040 的是 wfi 等待路径（正常由 DTM 置 PC），故把 reset vector 重定向到 0x80000000 直接从镜像启动。 1.x 方言字面量为带引号写法，lib.sh:rocket_bench_fir 按源文件写法重定向。",
+        "bootVector": "80000000",
+        "params": {
+          "--stub-extmodules": true,
+          "--keep-extmodules": [],
+          "--ext-registered": [],
+          "--rewrite-literal": [
+            "h10040=UInt<32>(\"h80000000\")"
+          ]
+        }
+      },
+      "dtm": {
+        "description": "带调试的变体：SimDTM 保留为 pyc.ext_module（输出注册化，无同拍回环），由 C++/DPI 侧提供实现。",
+        "params": {
+          "--stub-extmodules": true,
+          "--keep-extmodules": [
+            "SimDTM"
+          ],
+          "--ext-registered": [
+            "SimDTM"
+          ]
+        }
+      }
+    }
+  },
+  "ext": [
+    {
+      "module": "SimDTM",
+      "count": 1,
+      "disposition": "keep",
+      "variants": [
+        "dtm"
+      ],
+      "registered": true,
+      "reason": "调试传输模块，由仿真侧 DPI 实现；bench 变体下不需要，桩化为常量。"
+    },
+    {
+      "module": "EICG_wrapper",
+      "count": 1,
+      "disposition": "stub",
+      "variants": [
+        "bench",
+        "dtm"
+      ],
+      "registered": false,
+      "reason": "时钟门控单元（integrated clock gating）：fir2pyc 桩化时把 clock 输出直通到 clock 输入，门控保持常开；保留为 ext_module 会让派生时钟进入 pyc-check-clock-domains 而报错。"
+    },
+    {
+      "module": "plusarg_reader",
+      "count": 73,
+      "disposition": "stub",
+      "variants": [
+        "bench",
+        "dtm"
+      ],
+      "registered": false,
+      "reason": "仿真 plusarg 常量读取器；基准运行不需要 plusarg，全部桩化为常量。"
+    }
+  ],
+  "status": {
+    "phase": "P3",
+    "implemented": true,
+    "note": "并列于 designs/rocket：契约通过 ROCKET_SPEC 注入 build_rocket.sh，其余流程与 rocket 完全相同。"
+  }
+}
