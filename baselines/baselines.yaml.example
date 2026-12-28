@@ -13,7 +13,7 @@ baselines:
     root: pyCircuitBaseline
     mode: program
     top: TestHarness
-    stage_paths: [flows/scripts, flows/tools, designs/rocket, designs/rocket_hand, designs/ibex_small, designs/ibex_maxperf, designs/cv32e40p, designs/rv32_benchmarks, third_party, pyproject.toml]
+    stage_paths: [flows/fir2pyc, flows/scripts, flows/tools, designs/rocket, workload/benchmarks, pyproject.toml]
     cpp_snapshot: .pycircuit_out/rocket/bench/model/device/cpp
     cpp_module: TestHarness
     # 六条 case 跑 fir2pyc 生成的 Rocket TestHarness：全部走 bench 变体
