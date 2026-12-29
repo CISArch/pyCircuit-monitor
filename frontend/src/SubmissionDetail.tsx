@@ -444,7 +444,7 @@ function LineDetail({
   const detailPipeline: Pipeline = detail?.result?.pipeline ?? pipeline;
 
   const trend = useMemo(() => {
-    if (!detail?.result || detailPipeline !== "perf") return { pv: [] as SparkPoint[] };
+    if (!detail?.result || detailPipeline !== "perf") return { pv: [] as SparkPoint[], cps: [] as SparkPoint[], verilator: [] as SparkPoint[] };
     const branch = detail.result.branch;
     const trendBaseline = detail.result.baseline ?? taskBaseline(detail.name);
     const same = tasks
@@ -453,8 +453,13 @@ function LineDetail({
         && (t.pipeline ?? "perf") === "perf")
       .sort((a, b) => (a.ts! < b.ts! ? -1 : 1))
       .slice(-40);
+    const series = (pick: (t: TaskSummary) => number | null | undefined) => same
+      .map((t) => ({ x: Date.parse(t.ts!), y: pick(t), name: t.name, status: t.status ?? "", ts: t.ts }))
+      .filter((p): p is SparkPoint => p.y != null);
     return {
-      pv: same.map((t) => ({ x: Date.parse(t.ts!), y: t.gmPV!, name: t.name, status: t.status ?? "", ts: t.ts })),
+      pv: series((t) => t.gmPV),
+      cps: series((t) => t.gmCps),
+      verilator: series((t) => t.gmVerilator),
     };
   }, [detail, tasks, detailPipeline]);
 
@@ -491,12 +496,17 @@ function LineDetail({
                 <div style={{ marginBottom: 14 }}>
                   <PVChart
                     points={trend.pv}
-                    title={`「${detail.result.branch}」P/V 走势（最近 ${trend.pv.length} 次）`}
+                    title={`「${detail.result.branch}」P/V 走势与 cycle/s（最近 ${trend.pv.length} 次）`}
                     color={token.colorPrimary}
                     mutedColor={token.colorTextSecondary}
                     borderColor={token.colorBorderSecondary}
                     selected={pvPick}
                     onSelect={setPvPick}
+                    extras={[
+                      { label: "cpp cycle/s", color: "#ff9c6e", points: trend.cps },
+                      { label: "Verilator cycle/s", color: "#b37feb", points: trend.verilator },
+                    ]}
+                    rightLabel="cycle/s"
                   />
                 </div>
               )}

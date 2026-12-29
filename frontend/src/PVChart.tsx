@@ -3,6 +3,8 @@ import { fmtNum } from "./api";
 
 export interface SparkPoint { x: number; y: number; name: string; status: string; ts: string | null }
 
+export interface SparkSeries { label: string; color: string; points: SparkPoint[] }
+
 /** 数值轴取整刻度：返回 [lo, hi, step] */
 export function niceTicks(min: number, max: number, count = 4): [number, number, number] {
   if (!isFinite(min) || !isFinite(max)) return [0, 1, 0.25];
@@ -16,6 +18,20 @@ export function niceTicks(min: number, max: number, count = 4): [number, number,
   return [lo, hi, step];
 }
 
+const fmtAxis = (v: number) =>
+  v === 0 ? "0" : Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) % 1000 === 0 ? 0 : 1) + "k" : v.toFixed(2);
+
+const linePath = (pts: SparkPoint[], sx: (x: number) => number, sy: (y: number) => number, step: boolean) => {
+  if (!step) return pts.map((p, i) => (i ? "L" : "M") + sx(p.x).toFixed(1) + " " + sy(p.y).toFixed(1)).join(" ");
+  return pts
+    .map((p, i) => {
+      const X = sx(p.x).toFixed(1), Y = sy(p.y).toFixed(1);
+      if (!i) return "M" + X + " " + Y;
+      return "H" + X + " V" + Y;
+    })
+    .join(" ");
+};
+
 /** P/V 走势：带横纵坐标轴、网格与刻度的自适应折线图 */
 export default function PVChart(props: {
   points: SparkPoint[]; title: string; color: string; mutedColor: string; borderColor: string;
@@ -26,10 +42,15 @@ export default function PVChart(props: {
   yLabel?: string;
   /** 数据点的 tooltip 内容，默认显示 P/V */
   pointLabel?: (p: SparkPoint) => string;
+  extras?: SparkSeries[];
+  rightLabel?: string;
 }) {
   const { points, title, color, mutedColor, borderColor, selected, onSelect } = props;
+  const extras = (props.extras ?? []).filter((s) => s.points.length > 0);
+  const hasRight = extras.length > 0;
   const step = props.step ?? false;
   const yLabel = props.yLabel ?? "P/V";
+  const rightLabel = props.rightLabel ?? "cycle/s";
   const pointLabel = props.pointLabel;
   const hostRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
@@ -45,19 +66,26 @@ export default function PVChart(props: {
   }, []);
 
   const H = 240;
-  const M = { top: 14, right: 18, bottom: 30, left: 58 };
+  const M = { top: hasRight ? 26 : 14, right: hasRight ? 62 : 18, bottom: 30, left: 58 };
+  const labelY = hasRight ? M.top - 12 : M.top - 2;
   const iw = Math.max(width - M.left - M.right, 40);
   const ih = H - M.top - M.bottom;
 
-  const xs = points.map((p) => p.x);
+  const allX = [...points, ...extras.flatMap((s) => s.points)].map((p) => p.x).filter(Number.isFinite);
   const ys = points.map((p) => p.y);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const x0 = Math.min(...allX), x1 = Math.max(...allX);
   const [ylo, yhi, ystep] = niceTicks(Math.min(...ys), Math.max(...ys), 4);
   const sx = (x: number) => M.left + (x1 === x0 ? iw / 2 : ((x - x0) / (x1 - x0)) * iw);
   const sy = (y: number) => M.top + ih - ((y - ylo) / (yhi - ylo || 1)) * ih;
 
   const yTicks: number[] = [];
   for (let v = ylo; v <= yhi + ystep * 0.001; v += ystep) yTicks.push(v);
+
+  const rightYs = extras.flatMap((s) => s.points.map((p) => p.y)).filter(Number.isFinite);
+  const [rlo, rhi, rstep] = niceTicks(Math.min(...rightYs), Math.max(...rightYs), 4);
+  const rsy = (y: number) => M.top + ih - ((y - rlo) / (rhi - rlo || 1)) * ih;
+  const rTicks: number[] = [];
+  for (let v = rlo; v <= rhi + rstep * 0.001; v += rstep) rTicks.push(v);
 
   // 横轴：均匀取 5 个时间刻度
   const xTickCount = Math.min(5, points.length);
@@ -74,22 +102,26 @@ export default function PVChart(props: {
       : `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
   };
 
-  const path = step
-    ? points
-        .map((p, i) => {
-          const X = sx(p.x).toFixed(1), Y = sy(p.y).toFixed(1);
-          if (!i) return "M" + X + " " + Y;
-          const PY = sy(points[i - 1].y).toFixed(1);
-          return "H" + X + " V" + Y + (PY === Y ? "" : "");
-        })
-        .join(" ")
-    : points.map((p, i) => (i ? "L" : "M") + sx(p.x).toFixed(1) + " " + sy(p.y).toFixed(1)).join(" ");
+  const path = linePath(points, sx, sy, step);
+  const legend = hasRight
+    ? [{ label: yLabel, color, strong: true }, ...extras.map((s) => ({ label: s.label, color: s.color, strong: false }))]
+    : [];
 
   return (
     <div ref={hostRef} style={{ width: "100%" }}>
-      <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 4 }}>
-        {title}
-        <span style={{ float: "right" }}>{fmtNum(ylo, 3)} ~ {fmtNum(yhi, 3)} ×</span>
+      <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 4, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <span>{title}</span>
+        {legend.length > 0 && (
+          <span style={{ display: "inline-flex", gap: 12, flexWrap: "wrap" }}>
+            {legend.map((item) => (
+              <span key={item.label} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={{ width: 14, height: item.strong ? 3 : 2, background: item.color, opacity: item.strong ? 1 : 0.75 }} />
+                {item.label}
+              </span>
+            ))}
+          </span>
+        )}
+        <span style={{ marginLeft: "auto" }}>{fmtNum(ylo, 3)} ~ {fmtNum(yhi, 3)} ×</span>
       </div>
       <svg width={width} height={H} style={{ display: "block" }}>
         {/* 横向网格 + 纵轴刻度 */}
@@ -101,6 +133,17 @@ export default function PVChart(props: {
             </text>
           </g>
         ))}
+        {hasRight && (
+          <g>
+            <line x1={M.left + iw} y1={M.top} x2={M.left + iw} y2={M.top + ih} stroke={borderColor} />
+            {rTicks.map((v) => (
+              <text key={"r" + v} x={M.left + iw + 8} y={rsy(v) + 4} textAnchor="start" fontSize={11} fill={mutedColor}>
+                {fmtAxis(v)}
+              </text>
+            ))}
+            <text x={M.left + iw + 8} y={labelY} textAnchor="start" fontSize={10} fill={mutedColor}>{rightLabel}</text>
+          </g>
+        )}
         {/* 纵轴 / 横轴 */}
         <line x1={M.left} y1={M.top} x2={M.left} y2={M.top + ih} stroke={borderColor} />
         <line x1={M.left} y1={M.top + ih} x2={M.left + iw} y2={M.top + ih} stroke={borderColor} />
@@ -111,6 +154,18 @@ export default function PVChart(props: {
             <text x={sx(t)} y={M.top + ih + 17} textAnchor="middle" fontSize={11} fill={mutedColor}>
               {fmtTick(t)}
             </text>
+          </g>
+        ))}
+        {extras.map((s) => (
+          <g key={s.label}>
+            <path d={linePath(s.points, sx, rsy, false)} fill="none" stroke={s.color} strokeWidth={1.5} />
+            {s.points.map((p, i) => (
+              <circle key={p.name + i} cx={sx(p.x)} cy={rsy(p.y)} r={2.5} fill={s.color}>
+                <title>
+                  {(p.ts ?? "") + "\n" + s.label + " " + fmtNum(p.y) + "\n" + p.name}
+                </title>
+              </circle>
+            ))}
           </g>
         ))}
         {/* 折线 + 数据点 */}
@@ -130,7 +185,7 @@ export default function PVChart(props: {
             <title>{(p.ts ?? "") + "\n" + (pointLabel ? pointLabel(p) : "P/V " + fmtNum(p.y, 3) + "\n" + p.name)}</title>
           </circle>
         ))}
-        <text x={M.left - 8} y={M.top - 2} textAnchor="end" fontSize={10} fill={mutedColor}>{yLabel}</text>
+        <text x={M.left - 8} y={labelY} textAnchor="end" fontSize={10} fill={mutedColor}>{yLabel}</text>
       </svg>
     </div>
   );

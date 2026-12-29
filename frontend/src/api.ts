@@ -100,6 +100,7 @@ export interface TaskSummary {
   commitUrl?: string | null;
   gmCps?: number | null;
   gmPV?: number | null;
+  gmVerilator?: number | null;
   matchN?: number;
   rowN?: number;
   totalSeconds?: number | null;
