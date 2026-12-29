@@ -1,5 +1,5 @@
-import { Alert, AutoComplete, Button, Card, Empty, Input, Progress, Segmented, Select, Space, Table, Tooltip, Typography, Upload } from "antd";
-import { UploadOutlined } from "@ant-design/icons";
+import { Alert, AutoComplete, Button, Card, Empty, Input, Progress, Segmented, Select, Space, Table, Tooltip, Typography, Upload, theme } from "antd";
+import { CheckCircleOutlined, CloseCircleOutlined, PullRequestOutlined, UploadOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import SubmissionDetail, { StatusTag } from "./SubmissionDetail";
@@ -19,6 +19,13 @@ function pullStateLabel(pr: PullInfo): string {
   return pr.state === "open" ? "open" : pr.merged ? "merged" : "closed";
 }
 
+function PullIcon({ pr }: { pr: PullInfo }) {
+  const { token } = theme.useToken();
+  if (pr.state === "open") return <PullRequestOutlined style={{ color: token.colorSuccess, fontSize: 12 }} />;
+  if (pr.merged) return <CheckCircleOutlined style={{ color: token.purple6, fontSize: 12 }} />;
+  return <CloseCircleOutlined style={{ color: token.colorError, fontSize: 12 }} />;
+}
+
 function BranchName({ name, pr }: { name: string; pr?: PullInfo | null }) {
   if (!pr) return <Typography.Text strong style={{ fontSize: 12.5 }}>{name}</Typography.Text>;
   return (
@@ -32,6 +39,7 @@ function BranchName({ name, pr }: { name: string; pr?: PullInfo | null }) {
         onClick={(e) => e.stopPropagation()}
       >
         (#{pr.number})
+        <span style={{ marginLeft: 4 }}><PullIcon pr={pr} /></span>
       </Typography.Link>
     </Typography.Text>
   );
