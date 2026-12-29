@@ -115,7 +115,9 @@ export default function PVChart(props: {
           <span style={{ display: "inline-flex", gap: 12, flexWrap: "wrap" }}>
             {legend.map((item) => (
               <span key={item.label} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <span style={{ width: 14, height: item.strong ? 3 : 2, background: item.color, opacity: item.strong ? 1 : 0.75 }} />
+                <svg width={16} height={6} style={{ display: "block" }}>
+                  <line x1={0} y1={3} x2={16} y2={3} stroke={item.color} strokeWidth={item.strong ? 3 : 1.5} strokeDasharray={item.strong ? undefined : "4 3"} />
+                </svg>
                 {item.label}
               </span>
             ))}
@@ -158,9 +160,9 @@ export default function PVChart(props: {
         ))}
         {extras.map((s) => (
           <g key={s.label}>
-            <path d={linePath(s.points, sx, rsy, false)} fill="none" stroke={s.color} strokeWidth={1.5} />
+            <path d={linePath(s.points, sx, rsy, false)} fill="none" stroke={s.color} strokeWidth={1.5} strokeDasharray="5 4" />
             {s.points.map((p, i) => (
-              <circle key={p.name + i} cx={sx(p.x)} cy={rsy(p.y)} r={2.5} fill={s.color}>
+              <circle key={p.name + i} cx={sx(p.x)} cy={rsy(p.y)} r={5} fill="none" pointerEvents="all">
                 <title>
                   {(p.ts ?? "") + "\n" + s.label + " " + fmtNum(p.y) + "\n" + p.name}
                 </title>

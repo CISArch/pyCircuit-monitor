@@ -503,8 +503,8 @@ function LineDetail({
                     selected={pvPick}
                     onSelect={setPvPick}
                     extras={[
-                      { label: "cpp cycle/s", color: "#ff9c6e", points: trend.cps },
-                      { label: "Verilator cycle/s", color: "#b37feb", points: trend.verilator },
+                      { label: "cpp cycle/s", color: "#ffbb96", points: trend.cps },
+                      { label: "Verilator cycle/s", color: "#d3adf7", points: trend.verilator },
                     ]}
                     rightLabel="cycle/s"
                   />
