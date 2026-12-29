@@ -56,6 +56,11 @@ docker compose -f deploy/compose.yaml up -d        # 宿主 :4173
 - 超过 `MONITOR_LOG_RETENTION_DAYS`（默认 7 天）或总容量上限时，从最旧任务开始清理。
 - 旧部署的 `auto_perf_logs` 目录可用 `import-legacy` 一次性导入（幂等）。
 
+## 第三方声明
+
+仓库内改编自第三方软件的部分及其许可见 `THIRD_PARTY_NOTICES.md`（当前：主页 PR 状态图标改编自
+MIT 许可的 DeepSeek Harness forge 插件）。
+
 ## 飞书
 
 - 凭据：`AUTO_PERF_FEISHU_APP_ID / AUTO_PERF_FEISHU_APP_SECRET`；目标群

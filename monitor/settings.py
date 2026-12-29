@@ -55,6 +55,7 @@ class Settings:
     baselines_file: Path | None = None
     options_file: Path | None = None
     github_repo: str = "CISArch/pyCircuit"
+    github_token: str = ""
     cxx: str = "g++"
     riscv_gcc: str = ""
     scheduler_enabled: bool = False
@@ -113,6 +114,7 @@ class Settings:
                 "MONITOR_GITHUB_REPO",
                 os.environ.get("AUTO_PERF_GITHUB_REPO", "CISArch/pyCircuit"),
             ).strip(),
+            github_token=os.environ.get("MONITOR_GITHUB_TOKEN", "").strip(),
             cxx=os.environ.get("MONITOR_CXX", "g++").strip() or "g++",
             riscv_gcc=os.environ.get("MONITOR_RISCV_GCC", "").strip(),
             scheduler_enabled=os.environ.get("MONITOR_SCHEDULER", "0").strip()

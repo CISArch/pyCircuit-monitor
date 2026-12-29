@@ -16,6 +16,7 @@ from ..engine.config import (
     normalize_cpp_params,
 )
 from ..engine import options
+from ..integrations.github import list_pulls
 from ..store.repo import Repo
 from .tasks import default_baseline, error
 
@@ -211,6 +212,11 @@ def get_refs(request: Request) -> dict[str, Any]:
         for row in repo.list_refs()
     ]
     return {"available": True, "branches": branches}
+
+
+@router.get("/pulls")
+def get_pulls(request: Request) -> dict[str, Any]:
+    return list_pulls(request.app.state.settings)
 
 
 def _options_db(repo: Repo) -> dict[str, Any]:

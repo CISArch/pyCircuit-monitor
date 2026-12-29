@@ -463,6 +463,68 @@ export async function fetchRefs(): Promise<RefRow[]> {
 
 export const fetchPipelines = () => getJson<PipelinesPayload>("/api/v1/pipelines");
 
+export interface PullInfo {
+  number: number;
+  branch: string;
+  sha: string;
+  state: "open" | "closed";
+  merged: boolean;
+  title: string;
+  url: string;
+  createdAt: string | null;
+  closedAt: string | null;
+}
+
+export interface PullsPayload {
+  available: boolean;
+  repo?: string;
+  pulls: PullInfo[];
+  fetchedAt?: string | null;
+  error?: string;
+}
+
+export const fetchPulls = () => getJson<PullsPayload>("/api/v1/pulls");
+
+export type PullIndex = Map<string, PullInfo[]>;
+
+export function indexPulls(pulls: PullInfo[]): PullIndex {
+  const index: PullIndex = new Map();
+  for (const p of pulls) {
+    const list = index.get(p.branch);
+    if (list) list.push(p);
+    else index.set(p.branch, [p]);
+  }
+  return index;
+}
+
+export function pickPull(
+  index: PullIndex,
+  branch?: string | null,
+  submittedAt?: string | null,
+  sha?: string | null,
+): PullInfo | null {
+  if (!branch) return null;
+  const own = index.get(branch);
+  if (!own) return null;
+  let open: PullInfo | null = null;
+  let closed: PullInfo | null = null;
+  const at = submittedAt ? Date.parse(submittedAt) : NaN;
+  const head = (sha ?? "").toLowerCase();
+  for (const p of own) {
+    if (p.state === "open") {
+      if (!open || p.number > open.number) open = p;
+      continue;
+    }
+    const hit = !isNaN(at)
+      ? p.closedAt !== null &&
+        Date.parse(p.closedAt) >= at &&
+        (p.createdAt === null || Date.parse(p.createdAt) <= at)
+      : head !== "" && p.sha.startsWith(head);
+    if (hit && (!closed || p.number > closed.number)) closed = p;
+  }
+  return open ?? closed;
+}
+
 /** C++ 生成参数（私有 baseline 生成代码时透传给 pycc 的旗标）。 */
 /** 统一优化选项覆盖（generate/build/run），来自提测 knobs 或控制台设置。 */
 export interface TaskOptionsOverride {
