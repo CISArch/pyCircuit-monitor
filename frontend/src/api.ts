@@ -149,7 +149,13 @@ export interface ResultRow {
   verilator_chisel_error?: string;
   pycircuit_to_verilator_ratio: number;
   common_metrics_match: boolean;
+  /** 行级一致性分类（后端投影）：match / diff / error / timeout / unknown */
+  consistency?: "match" | "diff" | "error" | "timeout" | "unknown";
+  /** C++ 后端是否在预算内跑完；false 表示模拟周期只是部分运行值 */
+  cpp_completed?: boolean | null;
+  cpp_status?: string;
   error: string;
+  verilator_error?: string;
 }
 
 /** mt 流水线的一条 trace × 线程档结果。 */

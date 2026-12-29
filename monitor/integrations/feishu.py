@@ -11,6 +11,7 @@ from urllib import error as urllib_error
 from urllib import request as urllib_request
 from zoneinfo import ZoneInfo
 
+from ..engine.consistency import classify
 from ..engine.security import redact
 
 
@@ -54,14 +55,14 @@ def _format_ratio(value: object) -> str:
 
 
 def _alignment(item: dict[str, Any]) -> str:
-    error = str(item.get("error") or "")
-    if "timed out" in error:
+    kind = classify(item)
+    if kind == "timeout":
         return "TIMEOUT"
-    if item.get("error") or item.get("verilator_error"):
-        return "ERROR"
-    if item.get("common_metrics_match") is True:
+    if kind == "match":
         return "MATCH"
-    if item.get("common_metrics_match") is False:
+    if kind == "error":
+        return "ERROR"
+    if kind == "diff":
         return "DIFF"
     return "-"
 

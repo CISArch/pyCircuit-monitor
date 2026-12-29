@@ -4,7 +4,7 @@
 
 | 目录 | 内容 | 来源 |
 |---|---|---|
-| `pyCircuitBaseline/` | 公开 CPU baseline 库（rocketchip soc_vn + Ibex/CV32 + RV32 五基准） | `git clone` 独立仓库（registry id: `rocket`） |
+| `pyCircuitBaseline/` | 公开 CPU baseline 库（fir2pyc 生成的 Rocket TestHarness + imported BOOM） | `git clone` 独立仓库（registry id: `rocket`） |
 | `DavinciBaseLine/` | 私有 baseline 数据树（模型 / traces / 对拍脚本） | 手工放置（registry id: `davinci`） |
 | `rocket-essent/` | 入库的小目录（非数据树）：ESSENT 论文 demo 的 Rocket 设计（rocket-chip `3aa01f8`，FIRRTL 1.1.0），复用 `pyCircuitBaseline` 的 fir2pyc 流水线跑同样六个软件负载 | 本仓库（registry id: `rocket-essent`，与 `rocket`、`davinci` 并列） |
 
@@ -44,8 +44,8 @@ rocket-chip `3aa01f8`、Chisel 3.5.6、FIRRTL 1.1.0（`rocket` 用的是 052ab7b
 ```bash
 make list                     # 列出 baseline 与用例
 make check                    # 前置条件自检（pycc / riscv-gcc / verilator …）
-make rocket-dhrystone         # soc_vn Dhrystone 双后端（默认 DHRY_RUNS=1000）
-make rocket-bench CORE=ibex_small BENCH=coremark
+make rocket-dhrystone         # Rocket Dhrystone 双后端（默认 DHRY_RUNS=1000）
+make rocket-bench BENCH=coremark
 make davinci-align TRACE=model/tests/fixtures/traces/xxx.pto.trace
 make clean                    # 清掉 work/
 ```
@@ -55,7 +55,7 @@ make clean                    # 清掉 work/
 ```bash
 PYCIRCUIT=../../pyCircuit-bits-fastpath make rocket-dhrystone
 make rocket-dhrystone LOGIC_DEPTH=2048        # 覆盖生成逻辑深度
-make rocket-bench CORE=ibex_small BENCH=mm CXX_OPT=-O2
+make rocket-bench BENCH=mm CXX_OPT=-O2
 ```
 
 Makefile 把这些变量导出为同一组 `PYC_OPT_*` 环境变量，与网页/飞书提测的
@@ -96,7 +96,5 @@ make submodules-update
 ## 与后端的关系
 
 - 自动提测（网页 / 飞书 / HTTP）走 `baselines.yaml` + 后端执行器，
-  与 Makefile 共用同一批底层脚本（`run_soc_vn_case.sh` 等）。
+  与 Makefile 共用同一批底层脚本（`run_rocket_bench_case.sh` 等）。
 - Makefile 是人工 / CI 的批量与本地调试入口；两者互不干扰。
-- `ibex`（pycircuit-riscv-cpu-baseline）暂未收纳进本目录，如需启用：
-  clone 进 `baselines/ibex` 并在 `baselines.yaml` 增加条目 + compose 增加挂载。
