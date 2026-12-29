@@ -18,6 +18,7 @@
 | PUT | /pipelines | 保存配置（expected_revision，冲突 409） |
 | POST | /pipelines/probe | 探测 vivado/yosys 版本 |
 | GET | /refs | 远端分支快照 |
+| GET | /pulls | GitHub PR 列表（number/branch/sha/state/merged/title/url/createdAt/closedAt；进程内缓存 5 分钟，GitHub 不可达时 `available=false`） |
 | GET | /stats/best?baseline= | 最佳排名 |
 | GET | /stats/pv?baseline= | P/V 纪录曲线 |
 | GET | /stats/count | 任务计数 |

@@ -5,14 +5,51 @@ import type { ColumnsType } from "antd/es/table";
 import SubmissionDetail, { StatusTag } from "./SubmissionDetail";
 import { fmtCells, fmtMtBest, groupSubmissions, type Submission } from "./submission";
 import {
-  displayStatus, fetchBaselines, fetchHealth, fetchQueue, fetchTasks,
+  displayStatus, fetchBaselines, fetchHealth, fetchPulls, fetchQueue, fetchTasks,
   fmtNum, fmtTime, taskBaseline, taskBranch, taskDirTime, taskPipeline, taskSha8,
-  uploadBundle,
-  type BaselineInfo, type DisplayStatus, type Health, type Pipeline, type Queue, type QueueRow,
+  indexPulls, pickPull, uploadBundle,
+  type BaselineInfo, type DisplayStatus, type Health, type Pipeline, type PullIndex, type PullInfo, type Queue, type QueueRow,
   type TaskSummary, type UploadResult,
 } from "./api";
 
 const RUN_MATCH_WINDOW_MS = 15 * 60_000;
+const PULLS_REFRESH_MS = 5 * 60_000;
+
+function pullStateLabel(pr: PullInfo): string {
+  return pr.state === "open" ? "open" : pr.merged ? "merged" : "closed";
+}
+
+function BranchName({ name, pr }: { name: string; pr?: PullInfo | null }) {
+  if (!pr) return <Typography.Text strong style={{ fontSize: 12.5 }}>{name}</Typography.Text>;
+  return (
+    <Typography.Text strong style={{ fontSize: 12.5 }}>
+      {name}
+      <Typography.Link
+        href={pr.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ fontSize: 12.5 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        (#{pr.number})
+      </Typography.Link>
+    </Typography.Text>
+  );
+}
+
+function BranchCell({ s, index }: { s: Submission; index: PullIndex }) {
+  const pr = pickPull(index, s.branch, s.submittedAt, s.sha);
+  const tip = pr
+    ? `#${pr.number} · ${pullStateLabel(pr)} · ${pr.title}`
+    : s.label && s.label !== s.branch
+      ? s.label
+      : undefined;
+  return (
+    <Tooltip title={tip}>
+      <BranchName name={s.branch ?? s.label ?? s.key} pr={pr} />
+    </Tooltip>
+  );
+}
 
 export default function Dashboard(props: {
   onOpenGraph: (task?: string) => void;
@@ -42,6 +79,7 @@ export default function Dashboard(props: {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
   const [branches, setBranches] = useState<{ value: string; sha: string }[]>([]);
+  const [pulls, setPulls] = useState<PullInfo[]>([]);
   const autoPickedRef = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -88,6 +126,15 @@ export default function Dashboard(props: {
       } catch { /* ignore */ }
     })();
   }, []);
+
+  useEffect(() => {
+    const load = () => { void fetchPulls().then((p) => setPulls(p?.available ? p.pulls : [])); };
+    load();
+    const t = setInterval(() => { if (!document.hidden) load(); }, PULLS_REFRESH_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  const pullIndex = useMemo(() => indexPulls(pulls), [pulls]);
 
   const newestNoResult = useMemo(() => tasks.find((t) => !t.hasResult)?.name ?? null, [tasks]);
 
@@ -172,9 +219,10 @@ export default function Dashboard(props: {
       .filter((s) => {
         if (statusFilter !== "all" && s.status !== statusFilter) return false;
         if (!q) return true;
-        return ((s.branch ?? "") + " " + (s.label ?? "") + " " + s.key + " " + (s.sha ?? "")).toLowerCase().includes(q);
+        const pr = pickPull(pullIndex, s.branch, s.submittedAt, s.sha);
+        return ((s.branch ?? "") + " " + (s.label ?? "") + " " + s.key + " " + (s.sha ?? "") + " #" + (pr?.number ?? "")).toLowerCase().includes(q);
       });
-  }, [submissions, statusFilter, branchFilter]);
+  }, [submissions, statusFilter, branchFilter, pullIndex]);
 
   const strike = (
     <Typography.Text type="secondary" delete style={{ opacity: 0.5 }}>---</Typography.Text>
@@ -182,12 +230,8 @@ export default function Dashboard(props: {
 
   const columns: ColumnsType<Submission> = [
     {
-      title: "分支", width: 180, ellipsis: true,
-      render: (_: unknown, s: Submission) => (
-        <Tooltip title={s.label && s.label !== s.branch ? s.label : undefined}>
-          <Typography.Text strong style={{ fontSize: 12.5 }}>{s.branch ?? s.label ?? s.key}</Typography.Text>
-        </Tooltip>
-      ),
+      title: "分支", width: 200, ellipsis: true,
+      render: (_: unknown, s: Submission) => <BranchCell s={s} index={pullIndex} />,
     },
     {
       title: "commit id", width: 100,
@@ -430,7 +474,7 @@ export default function Dashboard(props: {
             message={
               <Space size={10} wrap>
                 <StatusTag s="running" />
-                <Typography.Text strong>{runningSub.branch ?? runningSub.key}</Typography.Text>
+                <BranchName name={runningSub.branch ?? runningSub.key} pr={pickPull(pullIndex, runningSub.branch, runningSub.submittedAt, runningSub.sha)} />
                 <Typography.Text type="secondary">
                   {runningSub.lines.map((l) => l.pipeline).join(" / ")} 运行中
                 </Typography.Text>
