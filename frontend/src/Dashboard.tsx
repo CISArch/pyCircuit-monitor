@@ -1,5 +1,5 @@
 import { Alert, AutoComplete, Button, Card, Empty, Input, Progress, Segmented, Select, Space, Table, Tooltip, Typography, Upload, theme } from "antd";
-import { CheckCircleOutlined, CloseCircleOutlined, PullRequestOutlined, UploadOutlined } from "@ant-design/icons";
+import { UploadOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import SubmissionDetail, { StatusTag } from "./SubmissionDetail";
@@ -19,11 +19,45 @@ function pullStateLabel(pr: PullInfo): string {
   return pr.state === "open" ? "open" : pr.merged ? "merged" : "closed";
 }
 
-function PullIcon({ pr }: { pr: PullInfo }) {
+const PULL_ENDS = (
+  <>
+    <circle cx={4} cy={3.5} r={1.6} />
+    <circle cx={4} cy={12.5} r={1.6} />
+    <circle cx={12} cy={12.5} r={1.6} />
+  </>
+);
+
+function PullGlyph({ pr }: { pr: PullInfo }) {
   const { token } = theme.useToken();
-  if (pr.state === "open") return <PullRequestOutlined style={{ color: token.colorSuccess, fontSize: 12 }} />;
-  if (pr.merged) return <CheckCircleOutlined style={{ color: token.purple6, fontSize: 12 }} />;
-  return <CloseCircleOutlined style={{ color: token.colorError, fontSize: 12 }} />;
+  const color = pr.state === "open" ? token.colorSuccess : pr.merged ? token.purple6 : token.colorError;
+  return (
+    <svg
+      width={13} height={13} viewBox="0 0 16 16" fill="none" stroke={color}
+      strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      style={{ display: "inline-flex", flex: "none", verticalAlign: "-0.15em" }}
+    >
+      {pr.state === "open" ? (
+        <>
+          {PULL_ENDS}
+          <path d="M4 5.1V10.9" />
+          <path d="M12 10.9V5.5C12 4.4 11.1 3.5 10 3.5H8.2" />
+          <path d="M9.6 1.9L8 3.5L9.6 5.1" />
+        </>
+      ) : pr.merged ? (
+        <>
+          <circle cx="4.5" cy="3.5" r="1.6" />
+          <circle cx="4.5" cy="12.5" r="1.6" />
+          <circle cx="11.5" cy="8" r="1.6" />
+          <path d="M4.5 5.1V10.9M4.5 5.1C4.5 7 6.5 8 9.9 8" />
+        </>
+      ) : (
+        <>
+          {PULL_ENDS}
+          <path d="M4 5.1V10.9M12 10.9V7.1M10.4 1.9L13.6 5.1M13.6 1.9L10.4 5.1" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 function BranchName({ name, pr }: { name: string; pr?: PullInfo | null }) {
@@ -39,7 +73,7 @@ function BranchName({ name, pr }: { name: string; pr?: PullInfo | null }) {
         onClick={(e) => e.stopPropagation()}
       >
         (#{pr.number})
-        <span style={{ marginLeft: 4 }}><PullIcon pr={pr} /></span>
+        <span style={{ marginLeft: 4 }}><PullGlyph pr={pr} /></span>
       </Typography.Link>
     </Typography.Text>
   );
