@@ -240,6 +240,7 @@ def test_task_list_summary(api) -> None:
     assert task["rowN"] == 2
     assert task["matchN"] == 2
     assert task["gmCps"] == pytest.approx(math.sqrt(1000.0 * 3000.0))
+    assert task["gmVerilator"] == pytest.approx(math.sqrt(500.0 * 1500.0))
     assert task["gmPV"] == pytest.approx(2.0)
     assert task["totalSeconds"] == pytest.approx(61.6)
     assert task["mtime"] > 0

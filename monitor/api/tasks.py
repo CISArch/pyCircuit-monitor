@@ -290,6 +290,7 @@ def summarize(task: dict[str, Any], settings: Settings) -> dict[str, Any]:
         "author": source.get("author") or task.get("author") or None,
         "commitUrl": source.get("commit_url") or task.get("commit_url") or None,
         "gmCps": geomean(positive_numbers(rows, "cycles_per_s")),
+        "gmVerilator": geomean(positive_numbers(rows, "verilator_cycles_per_s")),
         "gmPV": geomean(positive_numbers(rows, "pycircuit_to_verilator_ratio")),
         "matchN": match_n,
         "rowN": len(rows),
