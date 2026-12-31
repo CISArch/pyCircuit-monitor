@@ -5,6 +5,7 @@
 #   make check              前置条件自检（baseline 目录 / pycc / 交叉编译器 / verilator）
 #   make rocket-dhrystone   Rocket TestHarness Dhrystone（C++ + Verilator 双后端）
 #   make rocket-bench BENCH=coremark
+#   make boom-bench BENCH=coremark
 #   make davinci-align TRACE=<xxx.pto.trace> [OUT=work/davinci-align]
 #
 # 被测 pyCircuit 树与工具链可用环境变量覆盖，或写入 Makefile.local（不入库）：
@@ -40,7 +41,7 @@ ROCKET_FIR ?=
 
 TRACE ?= $(firstword $(wildcard $(BASE)/$(DAVINCI_DIR)/model/tests/fixtures/traces/*.pto.trace))
 
-.PHONY: help list check stage-rocket rocket-dhrystone rocket-bench davinci-align clean
+.PHONY: help list check stage-rocket rocket-dhrystone rocket-bench boom-bench davinci-align clean
 .PHONY: submodules submodules-update submodules-push parent-bump
 
 # 统一优化选项：与 baselines/options.yaml 同一套语义，经 PYC_OPT_* 传入脚本
@@ -83,6 +84,12 @@ rocket-bench: stage-rocket
 	    RISCV_GCC="$(RISCV_GCC)" PYC_SIM_JOBS="$(JOBS)" CXX="$(CXX)" \
 	    FIRTOOL="$(FIRTOOL)" ROCKET_FIR="$(ROCKET_FIR)" \
 	    bash flows/scripts/run_rocket_bench_case.sh --bench "$(BENCH)"
+
+boom-bench: stage-rocket
+	cd "$(BASE)/$(WORK)/rocket" && \
+	env PYCC="$(PYCC)" PYC_COMPILER_ROOT="$(PYCIRCUIT)" PYC_TOOLCHAIN_ROOT="$(PYC_TOOLCHAIN)" \
+	    RISCV_GCC="$(RISCV_GCC)" PYC_SIM_JOBS="$(JOBS)" CXX="$(CXX)" FIRTOOL="$(FIRTOOL)" \
+	    bash flows/scripts/run_boom_bench_case.sh --bench "$(BENCH)" --with-golden
 
 davinci-align:
 	cd "$(BASE)/$(DAVINCI_DIR)" && \

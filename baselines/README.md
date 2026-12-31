@@ -4,9 +4,24 @@
 
 | 目录 | 内容 | 来源 |
 |---|---|---|
-| `pyCircuitBaseline/` | 公开 CPU baseline 库（fir2pyc 生成的 Rocket TestHarness + imported BOOM） | `git clone` 独立仓库（registry id: `rocket`） |
+| `pyCircuitBaseline/` | 公开 CPU baseline 库（fir2pyc 生成的 Rocket TestHarness + imported BOOM） | `git clone` 独立仓库（registry id: `rocket`、`boom`） |
 | `DavinciBaseLine/` | 私有 baseline 数据树（模型 / traces / 对拍脚本） | 手工放置（registry id: `davinci`） |
 | `rocket-essent/` | 入库的小目录（非数据树）：ESSENT 论文 demo 的 Rocket 设计（rocket-chip `3aa01f8`，FIRRTL 1.1.0），复用 `pyCircuitBaseline` 的 fir2pyc 流水线跑同样六个软件负载 | 本仓库（registry id: `rocket-essent`，与 `rocket`、`davinci` 并列） |
+
+## boom：imported BOOM
+
+与 `rocket` 并列的 baseline，跑与 `rocket` 相同的六个软件负载（dhrystone、coremark、mm、multiply、qsort、median）。
+
+- **入口**：`pyCircuitBaseline/flows/scripts/run_boom_bench_case.sh --bench <name> --with-golden`，输出与
+  `rocket` 相同的 `AUTO_PERF_RESULT`（pyCircuit C++、pyCircuit Verilog 与 firtool/Verilator golden）。
+- **设计**：`pyCircuitBaseline` 从上游 BOOM 源码生成 FIRRTL（`make boom-fir`，需 JDK 17 与 mill），
+  结果按 `pyCircuitBaseline/designs/boom/spec.json` 校验。
+- **fir2pyc**：取含 lane 命名改动的版本（CISArch/fir2pyc PR #61）；`flows/fir2pyc` 尚未包含该改动时，
+  流程按 `designs/boom/spec.json` 固定的版本检出。
+- **数据树**：`pyCircuitBaseline/` 须检出含 CISArch/pyCircuitBaseline PR #10 的提交，并初始化
+  `designs/boom/riscv-boom` 子模块。
+- **耗时**：pyCircuit C++ 模型约 0.5 kcycles/s，60 秒预算内只能报告已到达的拍数（`completed: false`）；
+  每个任务都从源码重新生成设计并编译 C++ 模型（约 1 小时，随 pycc 版本变化），`timeout_s` 取 10800。
 
 ## rocket-essent：ESSENT 同款设计
 
