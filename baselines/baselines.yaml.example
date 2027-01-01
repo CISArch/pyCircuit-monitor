@@ -41,38 +41,38 @@ baselines:
     description: "pyCircuitBaseline · fir2pyc 生成 Rocket TestHarness 六 case 双后端 + Chisel 参考吞吐（60s/后端预算）"
 
 
-  # imported BOOM（BoomTrimHarness）跑与 rocket 相同的六个软件负载：pyCircuit C++、
-  # pyCircuit Verilog 与 --with-golden 追加的 firtool/Verilator golden。设计 FIRRTL 由
-  # pyCircuitBaseline 从源码生成（需 JDK 17 与 mill），fir2pyc 取含 lane 命名改动的版本
-  # （flows/fir2pyc，或 pyCircuitBaseline 的 designs/boom/spec.json 固定的版本）。
-  # 数据树的 designs/boom/riscv-boom 子模块须已初始化。
+  # BOOM：上游 rocket-chip TestHarness 加一个 BOOM 核，跑与 rocket 相同的六个软件负载，
+  # 后端与 rocket 相同：pyCircuit C++、pyCircuit Verilog 与 --with-chisel 追加的 firtool/
+  # Verilator 参考。设计 FIRRTL 由 pyCircuitBaseline 从源码生成（需 JDK 17 与 mill，
+  # ROCKET_CHIP_DIR 可指定已有的 rocket-chip 检出）。数据树的 designs/boom/riscv-boom
+  # 子模块须已初始化。
   boom:
     adapter: pycircuit
     visibility: public
     root: pyCircuitBaseline
     mode: program
-    top: BoomTrimHarness
-    stage_paths: [flows/fir2pyc, flows/scripts, flows/tools, designs/boom, designs/rocket/tools/chisel, designs/rocket/rocketchip/.mill-version, workload/benchmarks, pyproject.toml]
+    top: TestHarness
+    stage_paths: [flows/fir2pyc, flows/scripts, flows/tools, designs/boom, designs/rocket/tools, designs/rocket/rocketchip/.mill-version, workload/benchmarks, pyproject.toml]
     cases:
       - id: dhrystone
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "dhrystone", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "dhrystone", "--with-chisel"]
         timeout_s: 10800
       - id: coremark
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "coremark", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "coremark", "--with-chisel"]
         timeout_s: 10800
       - id: mm
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "mm", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "mm", "--with-chisel"]
         timeout_s: 10800
       - id: multiply
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "multiply", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "multiply", "--with-chisel"]
         timeout_s: 10800
       - id: qsort
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "qsort", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "qsort", "--with-chisel"]
         timeout_s: 10800
       - id: median
-        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "median", "--with-golden"]
+        command: ["bash", "flows/scripts/run_boom_bench_case.sh", "--bench", "median", "--with-chisel"]
         timeout_s: 10800
-    description: "pyCircuitBaseline · imported BOOM 六 case 双后端 + golden 吞吐（60s/后端预算）"
+    description: "pyCircuitBaseline · BOOM（上游 TestHarness 加 BOOM 核）六 case 双后端 + Chisel 参考吞吐（60s/后端预算）"
 
   # ESSENT 论文 demo 所用的 Rocket 设计（rocket-chip 3aa01f8，FIRRTL 1.1.0）经 fir2pyc 转换，
   # 跑同样六个软件负载；与上面的 rocket 并列。root 取 baselines/ 本身，以便同时 stage

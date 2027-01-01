@@ -89,7 +89,7 @@ boom-bench: stage-rocket
 	cd "$(BASE)/$(WORK)/rocket" && \
 	env PYCC="$(PYCC)" PYC_COMPILER_ROOT="$(PYCIRCUIT)" PYC_TOOLCHAIN_ROOT="$(PYC_TOOLCHAIN)" \
 	    RISCV_GCC="$(RISCV_GCC)" PYC_SIM_JOBS="$(JOBS)" CXX="$(CXX)" FIRTOOL="$(FIRTOOL)" \
-	    bash flows/scripts/run_boom_bench_case.sh --bench "$(BENCH)" --with-golden
+	    bash flows/scripts/run_boom_bench_case.sh --bench "$(BENCH)" --with-chisel
 
 davinci-align:
 	cd "$(BASE)/$(DAVINCI_DIR)" && \
